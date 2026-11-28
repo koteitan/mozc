@@ -47,8 +47,10 @@
 #include <string>
 #include <utility>
 
+#include "base/version.h"
 #include "base/win32/com.h"
 #include "base/win32/com_implements.h"
+#include "base/win32/wide_char.h"
 #include "win32/base/tsf_profile.h"
 #include "win32/tip/tip_dll_module.h"
 #include "win32/tip/tip_lang_bar_callback.h"
@@ -77,6 +79,20 @@ HICON LoadIconFromResource(HINSTANCE instance, UINT icon_id) {
                                         LR_CREATEDIBSECTION));
 }
 
+// Replaces "%s" in |text| with the version of this module, e.g.
+// "Version %s" -> "Version 3.35.6354.100".
+void FillVersion(wchar_t* text, size_t size) {
+  std::wstring result(text);
+  const std::wstring::size_type pos = result.find(L"%s");
+  if (pos == std::wstring::npos) {
+    return;
+  }
+  result.replace(pos, 2, Utf8ToWide(Version::GetMozcVersion()));
+  const size_t length = std::min(result.size(), size - 1);
+  std::copy_n(result.data(), length, text);
+  text[length] = L'\0';
+}
+
 }  // namespace
 
 HRESULT TipLangBarMenuDataArray::Init(HINSTANCE instance,
@@ -91,6 +107,9 @@ HRESULT TipLangBarMenuDataArray::Init(HINSTANCE instance,
       // Retrieve the menu text and button icon.
       ::LoadString(instance, menu[i].text_id_, &data.text_[0],
                    std::size(data.text_));
+      if (menu[i].item_id_ == TipLangBarCallback::kVersion) {
+        FillVersion(data.text_, std::size(data.text_));
+      }
     }
     data.flags_ = menu[i].flags_;
     data.item_id_ = menu[i].item_id_;

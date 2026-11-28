@@ -159,6 +159,7 @@ BEGIN
     IDS_HALF_KATAKANA       "半角カタカナ"
     IDS_RECONVERSION        "再変換"
     IDS_DISABLED            "IME が無効です"
+    IDS_VERSION             "バージョン %s"
 #if defined(GOOGLE_JAPANESE_INPUT_BUILD)
     IDS_UNOBSERVABLE_SUGGEST_WINDOW  "Google 日本語入力 サジェストウィンドウ"
     IDS_OBSERVABLE_SUGGEST_WINDOW    "Google 日本語入力 サジェスト候補ウィンドウ"
@@ -199,6 +200,7 @@ BEGIN
     IDS_HALF_KATAKANA       "Half-width Katakana"
     IDS_RECONVERSION        "Reconversion"
     IDS_DISABLED            "IME is disabled"
+    IDS_VERSION             "Version %s"
 #if defined(GOOGLE_JAPANESE_INPUT_BUILD)
     IDS_UNOBSERVABLE_SUGGEST_WINDOW  "Google Japanese Input Suggestion Window"
     IDS_OBSERVABLE_SUGGEST_WINDOW    "Google Japanese Input Suggestion Candidate Window"
