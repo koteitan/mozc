@@ -351,8 +351,9 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
   if (private_context != nullptr) {
     const TipInputModeManager* input_mode_manager =
         text_service->GetThreadContext()->GetInputModeManager();
+    // The mode indicator is kept shown at the caret in the Japanese input mode.
     if (private_context->input_behavior().use_mode_indicator &&
-        input_mode_manager->IsIndicatorVisible()) {
+        input_mode_manager->IsJapaneseInputMode()) {
       command->set_visible(true);
       IndicatorInfo* info = app_info->mutable_indicator_info();
       info->mutable_status()->set_activated(

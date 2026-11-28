@@ -37,16 +37,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
-#include <vector>
+#include <cstdint>
 
-#include "absl/log/check.h"
 #include "base/const.h"
-#include "base/win32/wide_char.h"
 #include "protocol/commands.pb.h"
 #include "protocol/renderer_command.pb.h"
-#include "renderer/win32/win32_font_util.h"
-#include "renderer/win32/win32_image_util.h"
 #include "renderer/win32/win32_renderer_util.h"
 
 namespace mozc {
@@ -71,27 +66,122 @@ constexpr int kDefaultDPI = 96;
 // SPI_GETACTIVEWINDOWTRACKING is enabled.
 // TODO(yukawa): Support mouse operations before we add a GUI feature which
 //     requires UI interaction by mouse and/or touch. (b/2954874)
-typedef CWinTraits<WS_POPUP | WS_DISABLED, WS_EX_LAYERED | WS_EX_TOOLWINDOW |
-                                               WS_EX_TOPMOST | WS_EX_NOACTIVATE>
+// WS_EX_TRANSPARENT passes mouse clicks through the indicator, which is kept
+// shown just below the caret.
+typedef CWinTraits<WS_POPUP | WS_DISABLED,
+                   WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST |
+                       WS_EX_NOACTIVATE | WS_EX_TRANSPARENT>
     IndicatorWindowTraits;
 
-struct Sprite {
-  wil::unique_hbitmap bitmap;
-  CPoint offset;
-};
-
-// Timer event IDs
-const UINT_PTR kTimerEventFadeStart = 0;
-const UINT_PTR kTimerEventFading = 1;
-
-constexpr DWORD kStartFadingOutDelay = 2500;  // msec
-constexpr DWORD kFadingOutInterval = 16;      // msec
-constexpr int kFadingOutAlphaDelta = 32;
+// The indicator is a small asterisk "*" kept shown just below the caret while
+// the Japanese input mode (Hiragana or Katakana) is active. Nothing is shown
+// in the other modes.
+// Size of the asterisk in DIPs.
+constexpr double kAsteriskSize = 9.0;
+// Width of the strokes of the asterisk in DIPs.
+constexpr double kAsteriskStrokeWidth = 1.3;
+// Gap between the bottom of the caret and the top of the asterisk in DIPs.
+constexpr double kAsteriskGap = 1.0;
+// Color of the asterisk (#e06c75).
+constexpr uint8_t kAsteriskRed = 0xe0;
+constexpr uint8_t kAsteriskGreen = 0x6c;
+constexpr uint8_t kAsteriskBlue = 0x75;
 
 double GetDPIScaling() {
   wil::unique_hdc desktop_dc(::GetDC(nullptr));
   const int dpi_x = ::GetDeviceCaps(desktop_dc.get(), LOGPIXELSX);
   return static_cast<double>(dpi_x) / kDefaultDPI;
+}
+
+bool IsJapaneseMode(const Status& status) {
+  if (!status.has_activated() || !status.has_mode() || !status.activated()) {
+    return false;
+  }
+  switch (status.mode()) {
+    case commands::HIRAGANA:
+    case commands::FULL_KATAKANA:
+    case commands::HALF_KATAKANA:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Returns the distance from (px, py) to the segment from (ax, ay) to (bx, by).
+double DistanceToSegment(double px, double py, double ax, double ay, double bx,
+                         double by) {
+  const double dx = bx - ax;
+  const double dy = by - ay;
+  const double length2 = dx * dx + dy * dy;
+  double t = 0.0;
+  if (length2 > 0.0) {
+    t = std::clamp(((px - ax) * dx + (py - ay) * dy) / length2, 0.0, 1.0);
+  }
+  const double qx = ax + t * dx - px;
+  const double qy = ay + t * dy - py;
+  return std::sqrt(qx * qx + qy * qy);
+}
+
+// Returns a 32-bit DIB section of an anti-aliased asterisk with 6 spokes.
+// The pixels are in the premultiplied-alpha format, which is expected by
+// UpdateLayeredWindow. |size| receives the size of the bitmap.
+wil::unique_hbitmap CreateAsteriskBitmap(double dpi_scaling, SIZE* size) {
+  // An odd size puts the center at the center of a pixel, which keeps the
+  // vertical spoke sharp.
+  const int length =
+      std::max(3, static_cast<int>(std::lround(kAsteriskSize * dpi_scaling))) |
+      1;
+  const double half_width =
+      std::max(0.5, kAsteriskStrokeWidth * dpi_scaling / 2.0);
+  // 1 pixel margin on each side for anti-aliasing.
+  const int bitmap_size = length + 2;
+
+  BITMAPINFO info = {};
+  info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  info.bmiHeader.biWidth = bitmap_size;
+  info.bmiHeader.biHeight = -bitmap_size;  // top-down
+  info.bmiHeader.biPlanes = 1;
+  info.bmiHeader.biBitCount = 32;
+  info.bmiHeader.biCompression = BI_RGB;
+  void* bits = nullptr;
+  wil::unique_hbitmap bitmap(::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS,
+                                                &bits, nullptr, 0));
+  if (!bitmap || bits == nullptr) {
+    return nullptr;
+  }
+
+  // The spokes have round caps of |half_width|, so they fit in |length|.
+  const double center = bitmap_size / 2.0;
+  const double radius = std::max(0.0, length / 2.0 - half_width);
+  constexpr double kPi = 3.14159265358979323846;
+  // A vertical spoke and two spokes rotated by +-60 degrees from it.
+  constexpr double kAngles[] = {kPi / 2.0, kPi / 6.0, kPi * 5.0 / 6.0};
+  uint8_t* pixels = static_cast<uint8_t*>(bits);
+  for (int y = 0; y < bitmap_size; ++y) {
+    for (int x = 0; x < bitmap_size; ++x) {
+      const double px = x + 0.5;
+      const double py = y + 0.5;
+      double distance = bitmap_size;
+      for (const double angle : kAngles) {
+        const double dx = radius * std::cos(angle);
+        const double dy = radius * std::sin(angle);
+        distance = std::min(
+            distance, DistanceToSegment(px, py, center - dx, center - dy,
+                                        center + dx, center + dy));
+      }
+      const double coverage =
+          std::clamp(half_width + 0.5 - distance, 0.0, 1.0);
+      const int alpha = static_cast<int>(std::lround(coverage * 255.0));
+      uint8_t* pixel = pixels + (y * bitmap_size + x) * 4;
+      pixel[0] = static_cast<uint8_t>(kAsteriskBlue * alpha / 255);
+      pixel[1] = static_cast<uint8_t>(kAsteriskGreen * alpha / 255);
+      pixel[2] = static_cast<uint8_t>(kAsteriskRed * alpha / 255);
+      pixel[3] = static_cast<uint8_t>(alpha);
+    }
+  }
+  size->cx = bitmap_size;
+  size->cy = bitmap_size;
+  return bitmap;
 }
 
 }  // namespace
@@ -101,97 +191,55 @@ class IndicatorWindow::WindowImpl
                          IndicatorWindowTraits> {
  public:
   DECLARE_WND_CLASS_EX(kIndicatorWindowClassName, 0, COLOR_WINDOW);
-  WindowImpl() : alpha_(255), dpi_scaling_(GetDPIScaling()) {
-    sprites_.resize(commands::NUM_OF_COMPOSITIONS);
-  }
+  WindowImpl() : dpi_scaling_(GetDPIScaling()) {}
   WindowImpl(const WindowImpl&) = delete;
   WindowImpl& operator=(const WindowImpl&) = delete;
 
   BEGIN_MSG_MAP(WindowImpl)
   MESSAGE_HANDLER(WM_CREATE, OnCreate)
-  MESSAGE_HANDLER(WM_TIMER, OnTimer)
   MESSAGE_HANDLER(WM_SETTINGCHANGE, OnSettingChange)
   END_MSG_MAP()
 
   void OnUpdate(const commands::RendererCommand& command,
                 LayoutManager* layout_manager) {
-    KillTimer(kTimerEventFading);
-    KillTimer(kTimerEventFadeStart);
-
-    bool visible = false;
+    if (!command.has_visible() || !command.visible() ||
+        !command.has_application_info() ||
+        !command.application_info().has_indicator_info() ||
+        !command.application_info().indicator_info().has_status()) {
+      HideIndicator();
+      return;
+    }
+    const ApplicationInfo& app_info = command.application_info();
     IndicatorWindowLayout indicator_layout;
-    if (command.has_visible() && command.visible() &&
-        command.has_application_info() &&
-        command.application_info().has_indicator_info() &&
-        command.application_info().indicator_info().has_status()) {
-      const ApplicationInfo& app_info = command.application_info();
-      visible =
-          layout_manager->LayoutIndicatorWindow(app_info, &indicator_layout);
-    }
-    if (!visible) {
+    if (!asterisk_ || !IsJapaneseMode(app_info.indicator_info().status()) ||
+        !layout_manager->LayoutIndicatorWindow(app_info, &indicator_layout)) {
       HideIndicator();
       return;
     }
-    DCHECK(command.has_application_info());
-    DCHECK(command.application_info().has_indicator_info());
-    DCHECK(command.application_info().indicator_info().has_status());
-    const Status& status = command.application_info().indicator_info().status();
 
-    alpha_ = 255;
-    current_image_ = sprites_[commands::DIRECT].bitmap.get();
-    CPoint offset = sprites_[commands::DIRECT].offset;
-    if (!status.has_activated() || !status.has_mode() || !status.activated()) {
-      current_image_ = sprites_[commands::DIRECT].bitmap.get();
-      offset = sprites_[commands::DIRECT].offset;
-    } else {
-      const int mode = status.mode();
-      switch (mode) {
-        case commands::HIRAGANA:
-        case commands::FULL_KATAKANA:
-        case commands::HALF_ASCII:
-        case commands::FULL_ASCII:
-        case commands::HALF_KATAKANA:
-          current_image_ = sprites_[mode].bitmap.get();
-          offset = sprites_[mode].offset;
-          break;
-      }
-    }
-    if (current_image_ == nullptr) {
-      HideIndicator();
+    const CPoint top_left(
+        indicator_layout.window_rect.left,
+        indicator_layout.window_rect.bottom +
+            static_cast<int>(std::lround(kAsteriskGap * dpi_scaling_)));
+    if (IsWindowVisible() && top_left == top_left_) {
       return;
     }
-    top_left_ = CPoint(indicator_layout.window_rect.left - offset.x,
-                       indicator_layout.window_rect.bottom - offset.y);
+    top_left_ = top_left;
     UpdateWindow();
-
-    // Start fading out.
-    SetTimer(kTimerEventFadeStart, kStartFadingOutDelay);
   }
 
-  void HideIndicator() {
-    KillTimer(kTimerEventFading);
-    KillTimer(kTimerEventFadeStart);
-    ShowWindow(SW_HIDE);
-  }
+  void HideIndicator() { ShowWindow(SW_HIDE); }
 
  private:
   void UpdateWindow() {
-    BITMAP bm = {};
-    ::GetObject(current_image_, sizeof(bm), &bm);
-    CSize size(bm.bmWidth, bm.bmHeight);
-
     wil::unique_hdc dc(::CreateCompatibleDC(nullptr));
-
-    // Fading out animation.
     CPoint top_left = top_left_;
-    top_left.y += (255 - alpha_) / 32;
-
+    CSize size = asterisk_size_;
     CPoint src_left_top(0, 0);
-    BLENDFUNCTION func = {AC_SRC_OVER, 0, alpha_, AC_SRC_ALPHA};
-
+    BLENDFUNCTION func = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     {
       wil::unique_select_object old_bitmap =
-          wil::SelectObject(dc.get(), current_image_);
+          wil::SelectObject(dc.get(), asterisk_.get());
       ::UpdateLayeredWindow(m_hWnd, nullptr, &top_left, &size, dc.get(),
                             &src_left_top, 0, &func, ULW_ALPHA);
     }
@@ -200,30 +248,8 @@ class IndicatorWindow::WindowImpl
 
   LRESULT OnCreate(LPCREATESTRUCT create_struct) {
     EnableOrDisableWindowForWorkaround();
-    constexpr int kModes[] = {
-        commands::DIRECT,     commands::HIRAGANA,   commands::FULL_KATAKANA,
-        commands::HALF_ASCII, commands::FULL_ASCII, commands::HALF_KATAKANA,
-    };
-    for (size_t i = 0; i < std::size(kModes); ++i) {
-      LoadSprite(kModes[i]);
-    }
+    asterisk_ = CreateAsteriskBitmap(dpi_scaling_, &asterisk_size_);
     return 1;
-  }
-
-  void OnTimer(UINT_PTR event_id) {
-    switch (event_id) {
-      case kTimerEventFadeStart:
-        KillTimer(kTimerEventFadeStart);
-        SetTimer(kTimerEventFading, kFadingOutInterval);
-        break;
-      case kTimerEventFading:
-        alpha_ = std::max<int>(alpha_ - kFadingOutAlphaDelta, 0);
-        if (alpha_ == 0) {
-          KillTimer(kTimerEventFading);
-        }
-        UpdateWindow();
-        break;
-    }
   }
 
   void OnSettingChange(UINT flags, LPCTSTR /*lpszSection*/) {
@@ -249,69 +275,10 @@ class IndicatorWindow::WindowImpl
     }
   }
 
-  void LoadSprite(int mode) {
-    BalloonImage::BalloonImageInfo info;
-    LOGFONT logfont = GetMessageBoxLogFont(::GetDpiForSystem());
-    info.label_font = mozc::win32::WideToUtf8(logfont.lfFaceName);
-
-    info.frame_color = RGBColor(1, 122, 204);
-    info.blur_color = RGBColor(1, 122, 204);
-    info.rect_width = ceil(dpi_scaling_ * 45.0);   // snap to pixel alignment
-    info.rect_height = ceil(dpi_scaling_ * 45.0);  // snap to pixel alignment
-    info.corner_radius = dpi_scaling_ * 0.0;
-    info.tail_height = dpi_scaling_ * 5.0;
-    info.tail_width = dpi_scaling_ * 10.0;
-    info.blur_sigma = dpi_scaling_ * 3.0;
-    info.blur_alpha = 0.5;
-    info.frame_thickness = dpi_scaling_ * 1.0;
-    info.label_size = 13.0;  // no need to be scaled.
-    info.label_color = RGBColor(0, 0, 0);
-    info.blur_offset_x = 0;
-    info.blur_offset_y = 0;
-
-    switch (mode) {
-      case commands::DIRECT:
-        info.blur_sigma = dpi_scaling_ * 0.0;
-        info.frame_color = RGBColor(186, 186, 186);
-        info.label_color = RGBColor(0, 0, 0);
-        info.blur_sigma = dpi_scaling_ * 0.0;
-        info.frame_thickness = dpi_scaling_ * 1.0;
-        info.corner_radius = dpi_scaling_ * 0.0;
-        info.blur_offset_x = 0;
-        info.blur_offset_y = 0;
-        info.label = "A";
-        break;
-      case commands::HIRAGANA:
-        info.label = "あ";
-        break;
-      case commands::FULL_KATAKANA:
-        info.label = "ア";
-        break;
-      case commands::HALF_ASCII:
-        info.label = "_A";
-        break;
-      case commands::FULL_ASCII:
-        info.label = "Ａ";
-        break;
-      case commands::HALF_KATAKANA:
-        info.label = "_ｱ";
-        break;
-    }
-    if (!info.label.empty()) {
-      sprites_[mode].bitmap.reset(
-          BalloonImage::Create(info, &sprites_[mode].offset));
-    }
-  }
-
   inline LRESULT OnCreate(UINT msg_id, WPARAM wparam, LPARAM lparam,
                           BOOL& handled) {
     return static_cast<LRESULT>(
         OnCreate(reinterpret_cast<LPCREATESTRUCT>(lparam)));
-  }
-  inline LRESULT OnTimer(UINT msg_id, WPARAM wparam, LPARAM lparam,
-                         BOOL& handled) {
-    OnTimer(static_cast<UINT_PTR>(wparam));
-    return 0;
   }
   inline LRESULT OnSettingChange(UINT msg_id, WPARAM wparam, LPARAM lparam,
                                  BOOL& handled) {
@@ -320,11 +287,10 @@ class IndicatorWindow::WindowImpl
     return 0;
   }
 
-  HBITMAP current_image_;
+  wil::unique_hbitmap asterisk_;
+  CSize asterisk_size_;
   CPoint top_left_;
-  BYTE alpha_;
   double dpi_scaling_;
-  std::vector<Sprite> sprites_;
 };
 
 IndicatorWindow::IndicatorWindow() : impl_(new WindowImpl) {}

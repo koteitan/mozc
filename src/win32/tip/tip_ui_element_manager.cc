@@ -131,7 +131,7 @@ HRESULT TipUiElementManager::OnUpdate(TipTextService* text_service,
   if (private_context->input_behavior().use_mode_indicator &&
       text_service->GetThreadContext()
           ->GetInputModeManager()
-          ->IsIndicatorVisible()) {
+          ->IsJapaneseInputMode()) {
     existence_bits |= kIndicatorWindow;
   }
 

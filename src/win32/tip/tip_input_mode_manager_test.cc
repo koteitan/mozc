@@ -342,6 +342,56 @@ TEST(TipInputModeManagerTest, HasPrivateInputScope) {
   EXPECT_TRUE(input_mode_manager.HasPrivateInputScope());
 }
 
+TEST(TipInputModeManagerTest, IsJapaneseInputMode) {
+  TipInputModeManager input_mode_manager(GetThreadLocalMode());
+
+  // Initialize (Off + Hiragana)
+  input_mode_manager.OnInitialize(false, kNativeHiragana);
+  std::vector<InputScope> input_scope_empty;
+  input_mode_manager.OnSetFocus(false, kNativeHiragana, input_scope_empty);
+  EXPECT_FALSE(input_mode_manager.IsJapaneseInputMode());
+
+  // On + Hiragana
+  input_mode_manager.OnReceiveCommand(true, commands::HIRAGANA,
+                                      commands::HIRAGANA);
+  EXPECT_TRUE(input_mode_manager.IsJapaneseInputMode());
+
+  // Unlike IsIndicatorVisible(), a key event does not change it.
+  input_mode_manager.OnKey(VirtualKey(), true, true);
+  EXPECT_FALSE(input_mode_manager.IsIndicatorVisible());
+  EXPECT_TRUE(input_mode_manager.IsJapaneseInputMode());
+
+  // Katakana modes
+  input_mode_manager.OnReceiveCommand(true, commands::FULL_KATAKANA,
+                                      commands::FULL_KATAKANA);
+  EXPECT_TRUE(input_mode_manager.IsJapaneseInputMode());
+  input_mode_manager.OnReceiveCommand(true, commands::HALF_KATAKANA,
+                                      commands::HALF_KATAKANA);
+  EXPECT_TRUE(input_mode_manager.IsJapaneseInputMode());
+
+  // Alphanumeric modes
+  input_mode_manager.OnReceiveCommand(true, commands::HALF_ASCII,
+                                      commands::HALF_ASCII);
+  EXPECT_FALSE(input_mode_manager.IsJapaneseInputMode());
+  input_mode_manager.OnReceiveCommand(true, commands::FULL_ASCII,
+                                      commands::FULL_ASCII);
+  EXPECT_FALSE(input_mode_manager.IsJapaneseInputMode());
+
+  // Off
+  input_mode_manager.OnReceiveCommand(true, commands::HIRAGANA,
+                                      commands::HIRAGANA);
+  EXPECT_TRUE(input_mode_manager.IsJapaneseInputMode());
+  input_mode_manager.OnChangeOpenClose(false);
+  EXPECT_FALSE(input_mode_manager.IsJapaneseInputMode());
+
+  // An input scope which turns off the IME (e.g. an e-mail address field).
+  input_mode_manager.OnChangeOpenClose(true);
+  EXPECT_TRUE(input_mode_manager.IsJapaneseInputMode());
+  std::vector<InputScope> input_scope_email = {IS_EMAIL_SMTPEMAILADDRESS};
+  input_mode_manager.OnChangeInputScope(input_scope_email);
+  EXPECT_FALSE(input_mode_manager.IsJapaneseInputMode());
+}
+
 }  // namespace
 }  // namespace tsf
 }  // namespace win32

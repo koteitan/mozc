@@ -310,6 +310,20 @@ bool TipInputModeManager::IsIndicatorVisible() const {
   return indicator_visibility_tracker_.IsVisible();
 }
 
+bool TipInputModeManager::IsJapaneseInputMode() const {
+  if (!mozc_state_.open_close) {
+    return false;
+  }
+  switch (mozc_state_.conversion_mode) {
+    case commands::HIRAGANA:
+    case commands::FULL_KATAKANA:
+    case commands::HALF_KATAKANA:
+      return true;
+    default:
+      return false;
+  }
+}
+
 }  // namespace tsf
 }  // namespace win32
 }  // namespace mozc

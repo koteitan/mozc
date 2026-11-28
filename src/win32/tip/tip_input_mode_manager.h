@@ -126,6 +126,10 @@ class TipInputModeManager : public TipInputModeManagerImpl {
   commands::CompositionMode GetEffectiveConversionMode() const;
   // Returns IME conversion mode that is visible from TSF.
   commands::CompositionMode GetTsfConversionMode() const;
+  // Returns true if the IME is open and the effective conversion mode inputs
+  // Japanese characters (Hiragana or Katakana). The mode indicator is shown
+  // while this returns true.
+  bool IsJapaneseInputMode() const;
 
  private:
   bool use_global_mode_ = false;

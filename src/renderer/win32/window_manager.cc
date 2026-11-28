@@ -181,6 +181,10 @@ void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
     indicator_window_->Hide();
   } else if (app_info.has_indicator_info()) {
     indicator_window_->OnUpdate(command, layout_manager_.get());
+  } else {
+    // The indicator is kept shown while the client keeps sending
+    // |indicator_info|, so it is hidden when the client stops sending it.
+    indicator_window_->Hide();
   }
 
   if (!output.has_candidate_window()) {

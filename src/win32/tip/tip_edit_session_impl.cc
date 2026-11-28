@@ -510,8 +510,13 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
     if (actions == TipInputModeManager::kUpdateUI) {
       *update_ui = true;
     }
-    // If the indicator is visible, update UI just in case.
-    if (input_mode_manager->IsIndicatorVisible()) {
+    // If the indicator is visible, update UI so that the indicator follows
+    // the caret, which may have been moved by this edit.
+    const TipPrivateContext* private_context =
+        text_service->GetPrivateContext(context);
+    if (private_context != nullptr &&
+        private_context->input_behavior().use_mode_indicator &&
+        input_mode_manager->IsJapaneseInputMode()) {
       *update_ui = true;
     }
   }
