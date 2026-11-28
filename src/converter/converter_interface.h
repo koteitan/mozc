@@ -32,6 +32,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
@@ -99,6 +100,17 @@ class ConverterInterface {
   virtual bool DeleteCandidateFromHistory(const Segments& segments,
                                           size_t segment_index,
                                           int candidate_index) const = 0;
+
+  // Toggles the pin state (see converter::CandidatePinAction) of the candidate
+  // and reorders the candidates of |segments| in place.
+  // Returns the new index of the candidate in the segment, or std::nullopt if
+  // the operation is not available.
+  // Note: |segment_index| is the index for all segments, not the index of
+  // conversion_segments.
+  [[nodiscard]]
+  virtual std::optional<int> ToggleCandidatePin(
+      const ConversionRequest& request, converter::CandidatePinAction action,
+      Segments* segments, size_t segment_index, int candidate_index) const = 0;
 
   // Reconstruct history segments from given preceding text.
   [[nodiscard]]

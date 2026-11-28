@@ -203,6 +203,8 @@ class EngineConverter : public EngineConverterInterface {
   // Try to delete the current selected candidate if |id| is not specified.
   // Returns false if the candidate was not found or deletion failed.
   bool DeleteCandidateFromHistory(std::optional<int> id) override;
+  bool ToggleCandidatePin(converter::CandidatePinAction action,
+                          const composer::Composer& composer) override;
 
   // Moves the focus of segments.
   void SegmentFocusRight() override;
@@ -229,6 +231,9 @@ class EngineConverter : public EngineConverterInterface {
 
   // Operation for the candidate list.
   void SetCandidateListVisible(bool visible) override;
+  bool IsCandidateListVisible() const override {
+    return candidate_list_visible_;
+  }
 
   // Fills protocol buffers and update the internal status.
   void PopOutput(const composer::Composer& composer,

@@ -114,6 +114,13 @@ class Converter final : public ConverterInterface {
                                   int candidate_index) const override;
 
   [[nodiscard]]
+  std::optional<int> ToggleCandidatePin(const ConversionRequest& request,
+                                        converter::CandidatePinAction action,
+                                        Segments* segments,
+                                        size_t segment_index,
+                                        int candidate_index) const override;
+
+  [[nodiscard]]
   bool ReconstructHistory(Segments* segments,
                           absl::string_view preceding_text) const override;
 

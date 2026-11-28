@@ -105,6 +105,19 @@ class RewriterInterface {
     return false;
   }
 
+  // Toggles the pin state (see converter::CandidatePinAction) of the specified
+  // candidate, and reorders the candidates in |segments| in place so that the
+  // change is reflected immediately.
+  // Returns the new index of the toggled candidate in the segment, or
+  // std::nullopt when the operation is not handled.
+  // |segment_index| is the index for all segments, not the index of
+  // conversion_segments.
+  virtual std::optional<int> ToggleCandidatePin(
+      const ConversionRequest& request, converter::CandidatePinAction action,
+      size_t segment_index, int candidate_index, Segments* segments) {
+    return std::nullopt;
+  }
+
   // Synchronizes internal data to local file system.  This method is called
   // when the server received SYNC_DATA command from the client.  Currently,
   // this event happens, e.g., when user moves to another text area.

@@ -255,5 +255,13 @@
         <source>DeleteSelectedCandidate</source>
         <translation>選択候補を履歴から削除</translation>
     </message>
+    <message>
+        <source>TogglePinSelectedCandidate</source>
+        <translation>選択候補をピン留め/解除</translation>
+    </message>
+    <message>
+        <source>ToggleDemoteSelectedCandidate</source>
+        <translation>選択候補を逆ピン留め/解除</translation>
+    </message>
 </context>
 </TS>

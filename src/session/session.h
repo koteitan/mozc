@@ -41,6 +41,7 @@
 #include "absl/time/time.h"
 #include "composer/composer.h"
 #include "composer/table.h"
+#include "converter/candidate.h"
 #include "engine/engine_interface.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
@@ -92,6 +93,13 @@ class Session {
   // viewpoint of session, meaning that the session state gets back to
   // composition.
   bool DeleteCandidateFromHistory(mozc::commands::Command* command);
+
+  // Toggles the pin state (see converter::CandidatePinAction) of the focused
+  // candidate. This works only while the candidate window is shown in the
+  // conversion state. Otherwise, a character key is handled as a usual
+  // character input, so the command can be assigned to keys like "p".
+  bool ToggleCandidatePin(mozc::commands::Command* command,
+                          converter::CandidatePinAction action);
 
   // Resets the composer and clear conversion segments.
   // History segments will not be cleared.

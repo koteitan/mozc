@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -4021,6 +4022,91 @@ TEST_F(SessionTest, ShortcutFromVK) {
   EXPECT_TRUE(command.output().consumed());
   EXPECT_RESULT("アイウエオ", command);
   EXPECT_EQ(GetComposition(command), "１");
+}
+
+TEST_F(SessionTest, ToggleCandidatePin) {
+  constexpr auto kPin = ::mozc::converter::CandidatePinAction::kTogglePin;
+  constexpr auto kDemote = ::mozc::converter::CandidatePinAction::kToggleDemote;
+  MockEngine engine;
+  std::shared_ptr<MockConverter> converter = CreateEngineConverterMock(&engine);
+
+  Session session(engine);
+  InitSessionToConversionWithAiueo(&session, converter.get());
+
+  // Shows the candidate window and focuses "アイウエオ".
+  commands::Command command;
+  SendSpecialKey(commands::KeyEvent::SPACE, &session, &command);
+  ASSERT_TRUE(command.output().has_candidate_window());
+  ASSERT_EQ(command.output().candidate_window().focused_index(), 1);
+
+  // "p" pins the focused candidate, and the focus follows the candidate.
+  EXPECT_CALL(*converter, ToggleCandidatePin(_, kPin, _, 0, 1))
+      .WillOnce(Return(0));
+  command.Clear();
+  EXPECT_TRUE(SendKey("p", &session, &command));
+  EXPECT_TRUE(command.output().consumed());
+  EXPECT_FALSE(command.output().has_result());
+  EXPECT_EQ(session.context().state(), ImeContext::CONVERSION);
+  ASSERT_TRUE(command.output().has_candidate_window());
+  EXPECT_EQ(command.output().candidate_window().focused_index(), 0);
+
+  // "P" demotes the focused candidate.
+  EXPECT_CALL(*converter, ToggleCandidatePin(_, kDemote, _, 0, 0))
+      .WillOnce(Return(1));
+  command.Clear();
+  EXPECT_TRUE(SendKey("P", &session, &command));
+  EXPECT_TRUE(command.output().consumed());
+  EXPECT_FALSE(command.output().has_result());
+  ASSERT_TRUE(command.output().has_candidate_window());
+  EXPECT_EQ(command.output().candidate_window().focused_index(), 1);
+
+  // The key is consumed even if the operation is not available.
+  EXPECT_CALL(*converter, ToggleCandidatePin(_, kPin, _, 0, 1))
+      .WillOnce(Return(std::nullopt));
+  command.Clear();
+  EXPECT_TRUE(SendKey("p", &session, &command));
+  EXPECT_TRUE(command.output().consumed());
+  EXPECT_FALSE(command.output().has_result());
+  EXPECT_EQ(session.context().state(), ImeContext::CONVERSION);
+}
+
+TEST_F(SessionTest, ToggleCandidatePinWithoutCandidateWindow) {
+  MockEngine engine;
+  std::shared_ptr<MockConverter> converter = CreateEngineConverterMock(&engine);
+
+  Session session(engine);
+  InitSessionToConversionWithAiueo(&session, converter.get());
+
+  // The candidate window is not shown just after the conversion, so "p"
+  // commits the conversion and starts a new composition as usual.
+  EXPECT_CALL(*converter, ToggleCandidatePin(_, _, _, _, _)).Times(0);
+  commands::Command command;
+  EXPECT_TRUE(SendKey("p", &session, &command));
+  EXPECT_TRUE(command.output().consumed());
+  EXPECT_RESULT("あいうえお", command);
+  EXPECT_EQ(GetComposition(command), "ｐ");
+  EXPECT_EQ(session.context().state(), ImeContext::COMPOSITION);
+}
+
+TEST_F(SessionTest, ToggleCandidatePinWithKanaInput) {
+  MockEngine engine;
+  std::shared_ptr<MockConverter> converter = CreateEngineConverterMock(&engine);
+
+  Session session(engine);
+  InitSessionToConversionWithAiueo(&session, converter.get());
+  commands::Command command;
+  SendSpecialKey(commands::KeyEvent::SPACE, &session, &command);
+  ASSERT_TRUE(command.output().has_candidate_window());
+
+  // In kana input, the "p" key is "せ", which must not be stolen.
+  EXPECT_CALL(*converter, ToggleCandidatePin(_, _, _, _, _)).Times(0);
+  command.Clear();
+  command.mutable_input()->set_type(commands::Input::SEND_KEY);
+  command.mutable_input()->mutable_key()->set_key_code('p');
+  command.mutable_input()->mutable_key()->set_key_string("せ");
+  EXPECT_TRUE(session.SendKey(&command));
+  EXPECT_TRUE(command.output().consumed());
+  EXPECT_RESULT("アイウエオ", command);
 }
 
 TEST_F(SessionTest, NumpadKey) {

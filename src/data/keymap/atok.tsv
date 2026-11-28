@@ -80,6 +80,8 @@ Conversion	Kanji	CancelAndIMEOff
 Conversion	Left	SegmentWidthShrink
 Conversion	OFF	CancelAndIMEOff
 Conversion	ON	IMEOn
+Conversion	p	TogglePinSelectedCandidate
+Conversion	P	ToggleDemoteSelectedCandidate
 Conversion	Right	SegmentWidthExpand
 Conversion	Shift Henkan	ConvertPrevPage
 Conversion	Shift Left	SegmentFocusLeft

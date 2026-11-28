@@ -39,6 +39,7 @@
 
 #include "absl/strings/string_view.h"
 #include "composer/composer.h"
+#include "converter/candidate.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "transliteration/transliteration.h"
@@ -220,6 +221,12 @@ class EngineConverterInterface {
   // Returns false if the candidate was not found or deletion failed.
   virtual bool DeleteCandidateFromHistory(std::optional<int> id) = 0;
 
+  // Toggles the pin state (see converter::CandidatePinAction) of the focused
+  // candidate and keeps the focus on it after reordering the candidates.
+  // Returns false if the operation is not available.
+  virtual bool ToggleCandidatePin(converter::CandidatePinAction action,
+                                  const composer::Composer& composer) = 0;
+
   // Move the focus of segments.
   virtual void SegmentFocusRight() = 0;
   virtual void SegmentFocusLast() = 0;
@@ -246,6 +253,7 @@ class EngineConverterInterface {
 
   // Operation for the candidate list.
   virtual void SetCandidateListVisible(bool visible) = 0;
+  virtual bool IsCandidateListVisible() const = 0;
 
   // Fill protocol buffers and update internal status.
   virtual void PopOutput(const composer::Composer& composer,

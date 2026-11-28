@@ -111,6 +111,8 @@ Conversion	Left	SegmentFocusLeft
 Conversion	Muhenkan	SwitchKanaType
 Conversion	OFF	IMEOff
 Conversion	ON	IMEOn
+Conversion	p	TogglePinSelectedCandidate
+Conversion	P	ToggleDemoteSelectedCandidate
 Conversion	PageDown	ConvertNextPage
 Conversion	PageUp	ConvertPrevPage
 Conversion	Right	SegmentFocusRight

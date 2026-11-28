@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 #include "absl/log/check.h"
 #include "absl/strings/string_view.h"
@@ -119,6 +120,14 @@ class MinimalConverter : public ConverterInterface {
                                   size_t segment_index,
                                   int candidate_index) const override {
     return true;
+  }
+
+  std::optional<int> ToggleCandidatePin(const ConversionRequest& request,
+                                        converter::CandidatePinAction action,
+                                        Segments* segments,
+                                        size_t segment_index,
+                                        int candidate_index) const override {
+    return std::nullopt;
   }
 
   bool ReconstructHistory(

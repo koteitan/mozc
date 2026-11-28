@@ -106,6 +106,8 @@ Conversion	Option k	ConvertNext
 Conversion	Option s	DisplayAsHalfAlphanumeric
 Conversion	Option x	DisplayAsFullKatakana
 Conversion	Option z	DisplayAsHiragana
+Conversion	p	TogglePinSelectedCandidate
+Conversion	P	ToggleDemoteSelectedCandidate
 Conversion	PageDown	ConvertNextPage
 Conversion	PageUp	ConvertPrevPage
 Conversion	Right	SegmentFocusRight

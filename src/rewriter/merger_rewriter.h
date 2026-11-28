@@ -155,6 +155,22 @@ class MergerRewriter : public RewriterInterface {
     return result;
   }
 
+  // Returns the result of the first rewriter that handles the operation.
+  std::optional<int> ToggleCandidatePin(const ConversionRequest& request,
+                                        converter::CandidatePinAction action,
+                                        size_t segment_index,
+                                        int candidate_index,
+                                        Segments* segments) override {
+    for (const std::unique_ptr<RewriterInterface>& rewriter : rewriters_) {
+      if (std::optional<int> result = rewriter->ToggleCandidatePin(
+              request, action, segment_index, candidate_index, segments);
+          result.has_value()) {
+        return result;
+      }
+    }
+    return std::nullopt;
+  }
+
   // Syncs internal data to local file system.
   bool Sync() override {
     bool result = false;

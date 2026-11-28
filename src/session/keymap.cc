@@ -711,6 +711,10 @@ void KeyMapManager::InitCommandData() {
                             ConversionState::TRANSLATE_HALF_ASCII);
   RegisterConversionCommand("DeleteSelectedCandidate",
                             ConversionState::DELETE_SELECTED_CANDIDATE);
+  RegisterConversionCommand("TogglePinSelectedCandidate",
+                            ConversionState::TOGGLE_PIN_SELECTED_CANDIDATE);
+  RegisterConversionCommand("ToggleDemoteSelectedCandidate",
+                            ConversionState::TOGGLE_DEMOTE_SELECTED_CANDIDATE);
   if (kCompositionModeXCommandSupported) {
     RegisterConversionCommand(kCommandStringCompositionModeHiragana,
                               ConversionState::COMPOSITION_MODE_HIRAGANA);

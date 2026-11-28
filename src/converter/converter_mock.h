@@ -32,6 +32,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
@@ -71,6 +72,10 @@ class StrictMockConverter : public ConverterInterface {
   MOCK_METHOD(void, RevertConversion, (Segments * segments), (const, override));
   MOCK_METHOD(bool, DeleteCandidateFromHistory, (const Segments&, size_t, int),
               (const));
+  MOCK_METHOD(std::optional<int>, ToggleCandidatePin,
+              (const ConversionRequest&, converter::CandidatePinAction,
+               Segments*, size_t, int),
+              (const, override));
   MOCK_METHOD(bool, ReconstructHistory,
               (Segments * segments, absl::string_view preceding_text),
               (const, override));

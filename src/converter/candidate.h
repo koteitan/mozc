@@ -58,6 +58,17 @@
 namespace mozc {
 namespace converter {
 
+// User operations that fix the position of a candidate in the candidate list
+// for its reading.
+enum class CandidatePinAction {
+  // Toggles "always show this candidate at the top". At most one candidate
+  // can be pinned per reading.
+  kTogglePin,
+  // Toggles "always show this candidate at the bottom". Several candidates
+  // can be demoted per reading.
+  kToggleDemote,
+};
+
 class Candidate {
  public:
   Candidate() = default;

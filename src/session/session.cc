@@ -990,6 +990,14 @@ bool Session::SendKeyConversionState(commands::Command* command) {
     case keymap::ConversionState::DELETE_SELECTED_CANDIDATE:
       return DeleteCandidateFromHistory(command);
 
+    case keymap::ConversionState::TOGGLE_PIN_SELECTED_CANDIDATE:
+      return ToggleCandidatePin(command,
+                                converter::CandidatePinAction::kTogglePin);
+
+    case keymap::ConversionState::TOGGLE_DEMOTE_SELECTED_CANDIDATE:
+      return ToggleCandidatePin(command,
+                                converter::CandidatePinAction::kToggleDemote);
+
     case keymap::ConversionState::NONE:
       return DoNothing(command);
   }
@@ -2329,6 +2337,37 @@ bool Session::DeleteCandidateFromHistory(commands::Command* command) {
     return DoNothing(command);
   }
   return ConvertCancel(command);
+}
+
+bool Session::ToggleCandidatePin(commands::Command* command,
+                                 converter::CandidatePinAction action) {
+  const commands::KeyEvent& key = command->input().key();
+  commands::KeyEvent normalized_key;
+  KeyEventUtil::NormalizeModifiers(key, &normalized_key);
+  const bool is_character_key = !normalized_key.has_special_key() &&
+                                KeyEventUtil::GetModifiers(normalized_key) == 0 &&
+                                normalized_key.has_key_code();
+  // In kana input, the key event carries the kana character in key_string
+  // (e.g. "せ" for the "p" key). Such a key is always a character input.
+  const bool is_kana_input =
+      key.has_key_string() &&
+      !(key.has_key_code() && key.key_string().size() == 1 &&
+        static_cast<unsigned char>(key.key_string()[0]) == key.key_code());
+  const bool is_available =
+      context_->state() == ImeContext::CONVERSION &&
+      context_->converter().CheckState(EngineConverterInterface::CONVERSION) &&
+      context_->converter().IsCandidateListVisible() && !is_kana_input;
+  if (!is_available) {
+    return is_character_key ? InsertCharacter(command) : DoNothing(command);
+  }
+
+  command->mutable_output()->set_consumed(true);
+  if (!context_->mutable_converter()->ToggleCandidatePin(
+          action, context_->composer())) {
+    return DoNothing(command);
+  }
+  Output(command);
+  return true;
 }
 
 bool Session::Convert(commands::Command* command) {

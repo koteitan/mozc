@@ -398,6 +398,14 @@ bool Converter::DeleteCandidateFromHistory(const Segments& segments,
   return result;
 }
 
+std::optional<int> Converter::ToggleCandidatePin(
+    const ConversionRequest& request, converter::CandidatePinAction action,
+    Segments* segments, size_t segment_index, int candidate_index) const {
+  DCHECK_LT(segment_index, segments->segments_size());
+  return rewriter_->ToggleCandidatePin(request, action, segment_index,
+                                       candidate_index, segments);
+}
+
 bool Converter::ReconstructHistory(
     Segments* segments, const absl::string_view preceding_text) const {
   segments->Clear();

@@ -1315,6 +1315,48 @@ mozc_cc_test(
 )
 
 mozc_cc_library(
+    name = "candidate_pin_rewriter",
+    srcs = ["candidate_pin_rewriter.cc"],
+    hdrs = ["candidate_pin_rewriter.h"],
+    deps = [
+        ":rewriter_interface",
+        "//base:config_file_stream",
+        "//base:file_util",
+        "//base:vlog",
+        "//converter:attribute",
+        "//converter:segments",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "@com_google_absl//absl/algorithm:container",
+        "@com_google_absl//absl/container:btree",
+        "@com_google_absl//absl/log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "candidate_pin_rewriter_test",
+    size = "small",
+    srcs = ["candidate_pin_rewriter_test.cc"],
+    deps = [
+        ":candidate_pin_rewriter",
+        ":rewriter_interface",
+        "//base:file_util",
+        "//base:system_util",
+        "//config:config_handler",
+        "//converter:attribute",
+        "//converter:segments",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_library(
     name = "remove_redundant_candidate_rewriter",
     srcs = ["remove_redundant_candidate_rewriter.cc"],
     hdrs = ["remove_redundant_candidate_rewriter.h"],
@@ -1530,6 +1572,7 @@ mozc_cc_library(
     deps = [
         ":a11y_description_rewriter",
         ":calculator_rewriter",
+        ":candidate_pin_rewriter",
         ":collocation_rewriter",
         ":command_rewriter",
         ":correction_rewriter",

@@ -255,5 +255,13 @@
         <source>DeleteSelectedCandidate</source>
         <translation>Remove selected candidate from history</translation>
     </message>
+    <message>
+        <source>TogglePinSelectedCandidate</source>
+        <translation>Pin/unpin selected candidate</translation>
+    </message>
+    <message>
+        <source>ToggleDemoteSelectedCandidate</source>
+        <translation>Demote/undemote selected candidate</translation>
+    </message>
 </context>
 </TS>

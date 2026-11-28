@@ -42,6 +42,7 @@
 #include "engine/modules.h"
 #include "rewriter/a11y_description_rewriter.h"
 #include "rewriter/calculator_rewriter.h"
+#include "rewriter/candidate_pin_rewriter.h"
 #include "rewriter/collocation_rewriter.h"
 #include "rewriter/command_rewriter.h"
 #include "rewriter/correction_rewriter.h"
@@ -162,6 +163,14 @@ Rewriter::Rewriter(const engine::Modules& modules) {
   AddRewriter(make_unique_from_tuples<EnvironmentalFilterRewriter>(
       data_manager.GetEmojiRewriterData()));
   AddRewriter(std::make_unique<RemoveRedundantCandidateRewriter>());
+  if constexpr (port::IsApplicationBuild()) {
+    if (absl::GetFlag(FLAGS_use_history_rewriter)) {
+      // CandidatePinRewriter should run after the rewriters that reorder or
+      // add candidates so that the pinned candidates stay at the top and the
+      // demoted ones stay at the bottom. It accesses local files per user.
+      AddRewriter(std::make_unique<CandidatePinRewriter>());
+    }
+  }
   AddRewriter(make_unique_from_tuples<A11yDescriptionRewriter>(
       data_manager.GetA11yDescriptionRewriterData()));
 }

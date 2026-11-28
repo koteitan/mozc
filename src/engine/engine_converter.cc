@@ -993,6 +993,45 @@ bool EngineConverter::DeleteCandidateFromHistory(std::optional<int> id) {
       segments_, segments_.history_segments_size() + segment_index_, *id);
 }
 
+bool EngineConverter::ToggleCandidatePin(converter::CandidatePinAction action,
+                                         const composer::Composer& composer) {
+  if (!CheckState(CONVERSION) || !candidate_list_.focused()) {
+    return false;
+  }
+  const Candidate& focused_candidate = candidate_list_.focused_candidate();
+  // Transliterations (meta candidates) cannot be pinned.
+  if (focused_candidate.HasSubcandidateList() || focused_candidate.id() < 0) {
+    return false;
+  }
+
+  DCHECK(request_);
+  DCHECK(config_);
+  const ConversionRequest conversion_request =
+      ConversionRequestBuilder()
+          .SetComposer(composer)
+          .SetRequestView(*request_)
+          .SetConfigView(*config_)
+          .SetRequestType(ConversionRequest::CONVERSION)
+          .Build();
+  const std::optional<int> new_id = converter_->ToggleCandidatePin(
+      conversion_request, action, &segments_,
+      segments_.history_segments_size() + segment_index_,
+      focused_candidate.id());
+  if (!new_id.has_value()) {
+    return false;
+  }
+
+  // The candidates have been reordered, so rebuild the list and keep the
+  // focus on the toggled candidate.
+  ResetResult();
+  UpdateCandidateList();
+  candidate_list_.MoveToId(*new_id);
+  candidate_list_visible_ = true;
+  UpdateSelectedCandidateIndex();
+  SegmentFocus();
+  return true;
+}
+
 void EngineConverter::SegmentFocusInternal(size_t index) {
   DCHECK(CheckState(PREDICTION | CONVERSION));
   candidate_list_visible_ = false;
