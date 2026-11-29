@@ -209,16 +209,16 @@ void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
     }
   }
 
-  // The indicator is kept shown while the client keeps sending
-  // |indicator_info|, also while the candidate windows are shown. It is put
-  // right of the caret, so the candidate windows, which are put above or below
-  // the line, do not cover it. In vertical writing, it is put below the caret.
+  // The indicator is kept shown just below the caret while the client keeps
+  // sending |indicator_info|, also while the candidate windows are shown. The
+  // main candidate window is put below the indicator (see below). In vertical
+  // writing, it is put below the composition target.
   if (app_info.has_indicator_info()) {
     const IndicatorWindow::Placement placement =
         LayoutManager::GetWritingDirection(app_info) ==
                 LayoutManager::VERTICAL_WRITING
-            ? IndicatorWindow::Placement::kBelowCaret
-            : IndicatorWindow::Placement::kRightOfCaret;
+            ? IndicatorWindow::Placement::kBelowCompositionTarget
+            : IndicatorWindow::Placement::kBelowCaret;
     indicator_window_->OnUpdate(command, layout_manager_.get(), placement);
   } else {
     indicator_window_->Hide();
@@ -313,9 +313,16 @@ void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
     // Equating |exclusion_area| with |preedit_rect| generally works well and
     // makes most of users happy.
     const CRect rect(candidate_layout.exclude_region());
-    const Rect preedit_rect(rect.left, rect.top, rect.Width(), rect.Height());
+    Rect preedit_rect(rect.left, rect.top, rect.Width(), rect.Height());
     const bool vertical = (LayoutManager::GetWritingDirection(app_info) ==
                            LayoutManager::VERTICAL_WRITING);
+    // Exclude the indicator below the caret too, so that the window is put
+    // below the indicator, or above the line if it does not fit below.
+    RECT indicator_rect = {};
+    if (!vertical && indicator_window_->GetShownRect(&indicator_rect) &&
+        indicator_rect.bottom > preedit_rect.Bottom()) {
+      preedit_rect.size.height = indicator_rect.bottom - preedit_rect.Top();
+    }
     // Sometimes |target_point| is set to the top-left of the exclusion area
     // but WindowUtil does not support this case yet.
     // As a workaround, use |preedit_rect.Bottom()| for y-coordinate of the

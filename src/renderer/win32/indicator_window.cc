@@ -67,15 +67,15 @@ constexpr int kDefaultDPI = 96;
 // TODO(yukawa): Support mouse operations before we add a GUI feature which
 //     requires UI interaction by mouse and/or touch. (b/2954874)
 // WS_EX_TRANSPARENT passes mouse clicks through the indicator, which is kept
-// shown just below or right of the caret.
+// shown just below the caret.
 typedef CWinTraits<WS_POPUP | WS_DISABLED,
                    WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST |
                        WS_EX_NOACTIVATE | WS_EX_TRANSPARENT>
     IndicatorWindowTraits;
 
-// The indicator is a small asterisk "*" kept shown just below or right of the
-// caret while the Japanese input mode (Hiragana or Katakana) is active.
-// Nothing is shown in the other modes.
+// The indicator is a small asterisk "*" kept shown just below the caret while
+// the Japanese input mode (Hiragana or Katakana) is active. Nothing is shown
+// in the other modes.
 // Size of the asterisk in DIPs.
 constexpr double kAsteriskSize = 9.0;
 // Width of the strokes of the asterisk in DIPs.
@@ -216,7 +216,7 @@ class IndicatorWindow::WindowImpl
     }
     IndicatorWindowLayout indicator_layout;
     bool laid_out = false;
-    if (placement == Placement::kRightOfCaret &&
+    if (placement == Placement::kBelowCaret &&
         app_info.indicator_info().has_caret()) {
       // Lay out the indicator at the caret instead of the composition target.
       ApplicationInfo caret_app_info = app_info;
@@ -235,11 +235,7 @@ class IndicatorWindow::WindowImpl
     // character, with the height of the line.
     const RECT& caret = indicator_layout.window_rect;
     const int gap = static_cast<int>(std::lround(kAsteriskGap * dpi_scaling_));
-    const CPoint top_left =
-        placement == Placement::kRightOfCaret
-            ? CPoint(caret.right + gap,
-                     (caret.top + caret.bottom - asterisk_size_.cy) / 2)
-            : CPoint(caret.left, caret.bottom + gap);
+    const CPoint top_left(caret.left, caret.bottom + gap);
     if (IsWindowVisible() && top_left == top_left_) {
       return;
     }
@@ -248,6 +244,14 @@ class IndicatorWindow::WindowImpl
   }
 
   void HideIndicator() { ShowWindow(SW_HIDE); }
+
+  bool GetShownRect(RECT* rect) const {
+    if (!IsWindowVisible()) {
+      return false;
+    }
+    *rect = CRect(top_left_, asterisk_size_);
+    return true;
+  }
 
   void MoveBy(int dx, int dy) {
     if (!IsWindowVisible()) {
@@ -340,6 +344,10 @@ void IndicatorWindow::OnUpdate(const commands::RendererCommand& command,
 void IndicatorWindow::Hide() { impl_->HideIndicator(); }
 
 void IndicatorWindow::MoveBy(int dx, int dy) { impl_->MoveBy(dx, dy); }
+
+bool IndicatorWindow::GetShownRect(RECT* rect) const {
+  return impl_->GetShownRect(rect);
+}
 
 }  // namespace win32
 }  // namespace renderer

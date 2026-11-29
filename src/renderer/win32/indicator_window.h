@@ -44,11 +44,10 @@ class IndicatorWindow {
  public:
   // Where the indicator is shown.
   enum class Placement {
-    // Just below the composition target, which is the caret while nothing is
-    // composed.
+    // Just below the caret.
     kBelowCaret,
-    // Just right of the caret.
-    kRightOfCaret,
+    // Just below the composition target. Used in vertical writing.
+    kBelowCompositionTarget,
   };
 
   IndicatorWindow();
@@ -63,6 +62,9 @@ class IndicatorWindow {
   void Hide();
   // Moves the indicator by (|dx|, |dy|) if it is shown.
   void MoveBy(int dx, int dy);
+  // Returns true and fills |rect| with the rect of the indicator in the
+  // screen coordinates if it is shown.
+  bool GetShownRect(RECT* rect) const;
 
  private:
   class WindowImpl;
