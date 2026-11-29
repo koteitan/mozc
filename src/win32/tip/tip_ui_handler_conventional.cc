@@ -400,6 +400,48 @@ int GetCellWidth(HWND window, const RECT& start_rect, int line_height) {
   return width > 1 && is_cell_width(width) ? width : 0;
 }
 
+// Returns the text of |preedit|.
+std::string GetPreeditText(const Preedit& preedit) {
+  std::string text;
+  for (const Segment& segment : preedit.segment()) {
+    text.append(segment.value());
+  }
+  return text;
+}
+
+// Fills |caret| with the position just after the character before the caret
+// in the composition and returns true if it is available.
+bool FillCaretPositionFromPreviousChar(const commands::Output& output,
+                                       ITfContext* context,
+                                       TfEditCookie read_cookie,
+                                       RendererCommand::CharacterPosition* caret) {
+  if (!output.has_preedit() || output.preedit().cursor() == 0) {
+    return false;
+  }
+  wil::com_ptr_nothrow<ITfRange> composition_range =
+      GetCompositionRange(context, read_cookie);
+  if (!composition_range) {
+    return false;
+  }
+  // |output.preedit().cursor()| is in the unit of UTF-32, while the range is
+  // shifted in the unit of UTF-16.
+  const size_t cursor = WideCharsLen(Util::Utf8SubString(
+      GetPreeditText(output.preedit()), 0, output.preedit().cursor()));
+  if (cursor == 0) {
+    return false;
+  }
+  RECT text_rect = {};
+  bool no_layout = false;
+  if (!FillCharPositionInRange(context, read_cookie, composition_range.get(),
+                               cursor - 1, caret, &no_layout, &text_rect) ||
+      no_layout || caret->vertical_writing()) {
+    return false;
+  }
+  // The caret is at the right edge of the character before it.
+  caret->mutable_top_left()->set_x(text_rect.right);
+  return true;
+}
+
 // Fills |caret| with the position of the character just after the caret and
 // returns true if it is available. While a composition exists, the caret is
 // in the composition (at its end while converting).
@@ -410,11 +452,18 @@ bool FillCaretPosition(const TipPrivateContext& private_context,
   if (!range) {
     return false;
   }
+  const commands::Output& output = private_context.last_output();
   bool no_layout = false;
   if (!FillCharPositionInRange(context, read_cookie, range.get(), 0, caret,
                                &no_layout, nullptr) ||
       no_layout) {
-    return false;
+    // Some applications report the position only for the characters in the
+    // composition. Chromium (e.g. Discord) does not report the position of
+    // the character after the composition. In that case, use the character
+    // before the caret, which is in the composition.
+    caret->Clear();
+    return FillCaretPositionFromPreviousChar(output, context, read_cookie,
+                                             caret);
   }
 
   // Some applications report the same position for every character of the
@@ -422,7 +471,6 @@ bool FillCaretPosition(const TipPrivateContext& private_context,
   // the terminal cursor, which does not move until the composition is
   // committed. In that case, the caret is estimated from the number of cells
   // which the composition before the caret occupies.
-  const commands::Output& output = private_context.last_output();
   if (!output.has_preedit() || output.preedit().cursor() == 0 ||
       caret->vertical_writing()) {
     return true;
@@ -449,12 +497,8 @@ bool FillCaretPosition(const TipPrivateContext& private_context,
   if (cell_width == 0) {
     return true;
   }
-  std::string preedit_text;
-  for (const Segment& segment : output.preedit().segment()) {
-    preedit_text.append(segment.value());
-  }
-  const int cells = GetCellCount(
-      Util::Utf8SubString(preedit_text, 0, output.preedit().cursor()));
+  const int cells = GetCellCount(Util::Utf8SubString(
+      GetPreeditText(output.preedit()), 0, output.preedit().cursor()));
   caret->mutable_top_left()->set_x(start.top_left().x() + cells * cell_width);
   return true;
 }
