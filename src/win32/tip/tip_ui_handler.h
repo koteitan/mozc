@@ -53,6 +53,11 @@ class TipUiHandler {
                             ITfDocumentMgr* focused_document_manager);
   static bool Update(TipTextService* text_service, ITfContext* context,
                      TfEditCookie read_cookie);
+  // Same as Update() but hides the mode indicator, which is shown again on the
+  // next Update().
+  static bool UpdateWithoutIndicator(TipTextService* text_service,
+                                     ITfContext* context,
+                                     TfEditCookie read_cookie);
   static bool OnDllProcessAttach(HINSTANCE module_handle, bool static_loading);
   static void OnDllProcessDetach(HINSTANCE module_handle,
                                  bool process_shutdown);

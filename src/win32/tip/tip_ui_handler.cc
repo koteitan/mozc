@@ -91,8 +91,26 @@ void UpdateLanguageBarOnFocusChange(TipTextService* text_service,
 }
 
 bool UpdateInternal(TipTextService* text_service, ITfContext* context,
-                    TfEditCookie read_cookie) {
-  return TipUiHandlerConventional::Update(text_service, context, read_cookie);
+                    TfEditCookie read_cookie, bool show_indicator) {
+  return TipUiHandlerConventional::Update(text_service, context, read_cookie,
+                                          show_indicator);
+}
+
+bool UpdateImpl(TipTextService* text_service, ITfContext* context,
+                TfEditCookie read_cookie, bool show_indicator) {
+  const TipInputModeManager* input_mode_manager =
+      text_service->GetThreadContext()->GetInputModeManager();
+  const bool open = input_mode_manager->GetEffectiveOpenClose();
+  const CompositionMode mozc_mode =
+      input_mode_manager->GetEffectiveConversionMode();
+  const bool result =
+      UpdateInternal(text_service, context, read_cookie, show_indicator);
+  if (open) {
+    text_service->UpdateLangbar(true, mozc_mode);
+  } else {
+    text_service->UpdateLangbar(true, commands::DIRECT);
+  }
+  return result;
 }
 
 }  // namespace
@@ -119,18 +137,13 @@ void TipUiHandler::OnFocusChange(TipTextService* text_service,
 
 bool TipUiHandler::Update(TipTextService* text_service, ITfContext* context,
                           TfEditCookie read_cookie) {
-  const TipInputModeManager* input_mode_manager =
-      text_service->GetThreadContext()->GetInputModeManager();
-  const bool open = input_mode_manager->GetEffectiveOpenClose();
-  const CompositionMode mozc_mode =
-      input_mode_manager->GetEffectiveConversionMode();
-  const bool result = UpdateInternal(text_service, context, read_cookie);
-  if (open) {
-    text_service->UpdateLangbar(true, mozc_mode);
-  } else {
-    text_service->UpdateLangbar(true, commands::DIRECT);
-  }
-  return result;
+  return UpdateImpl(text_service, context, read_cookie, true);
+}
+
+bool TipUiHandler::UpdateWithoutIndicator(TipTextService* text_service,
+                                          ITfContext* context,
+                                          TfEditCookie read_cookie) {
+  return UpdateImpl(text_service, context, read_cookie, false);
 }
 
 bool TipUiHandler::OnDllProcessAttach(HINSTANCE module_handle,

@@ -637,7 +637,10 @@ HRESULT TipEditSessionImpl::OnCompositionTerminated(
   }
   const HRESULT result = DoEditSessionAfterComposition(text_service, context,
                                                        write_cookie, output);
-  UpdateUI(text_service, context, write_cookie);
+  // The application terminated the composition, e.g. because the text field
+  // lost the focus. Hide the mode indicator together with the candidate
+  // window. It is shown again on the next edit.
+  TipUiHandler::UpdateWithoutIndicator(text_service, context, write_cookie);
   return result;
 }
 

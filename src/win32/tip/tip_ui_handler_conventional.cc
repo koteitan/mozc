@@ -57,6 +57,7 @@
 #include "win32/tip/tip_input_mode_manager.h"
 #include "win32/tip/tip_private_context.h"
 #include "win32/tip/tip_range_util.h"
+#include "win32/tip/tip_status.h"
 #include "win32/tip/tip_text_service.h"
 #include "win32/tip/tip_thread_context.h"
 #include "win32/tip/tip_ui_element_manager.h"
@@ -99,6 +100,21 @@ size_t GetTargetPos(const commands::Output& output) {
     default:
       return 0;
   }
+}
+
+// Returns true if |context| does not accept text input, such as the context
+// which Chrome focuses while no text field is focused. No UI is shown there.
+bool IsTextInputDisabled(ITfContext* context) {
+  return TipStatus::IsDisabledContext(context) ||
+         TipStatus::IsEmptyContext(context);
+}
+
+// Hides all the UI elements of the renderer.
+void HideRenderer() {
+  RendererCommand command;
+  command.set_type(RendererCommand::UPDATE);
+  command.set_visible(false);
+  Win32RendererClient::OnUpdated(command);
 }
 
 bool FillVisibility(ITfUIElementMgr* ui_element_manager,
@@ -444,8 +460,8 @@ bool FillCaretPosition(const TipPrivateContext& private_context,
 }
 
 void UpdateCommand(TipTextService* text_service, ITfContext* context,
-                   TfEditCookie read_cookie, RendererCommand* command,
-                   bool* no_layout) {
+                   TfEditCookie read_cookie, bool show_indicator,
+                   RendererCommand* command, bool* no_layout) {
   command->Clear();
   command->set_type(RendererCommand::UPDATE);
 
@@ -473,9 +489,12 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
   if (private_context != nullptr) {
     const TipInputModeManager* input_mode_manager =
         text_service->GetThreadContext()->GetInputModeManager();
-    // The mode indicator is kept shown at the caret in the Japanese input mode.
-    if (private_context->input_behavior().use_mode_indicator &&
-        input_mode_manager->IsJapaneseInputMode()) {
+    // The mode indicator is kept shown at the caret in the Japanese input mode
+    // unless the context does not accept text input.
+    if (show_indicator &&
+        private_context->input_behavior().use_mode_indicator &&
+        input_mode_manager->IsJapaneseInputMode() &&
+        !IsTextInputDisabled(context)) {
       command->set_visible(true);
       IndicatorInfo* info = app_info->mutable_indicator_info();
       info->mutable_status()->set_activated(
@@ -515,8 +534,8 @@ class UpdateUiEditSessionImpl final : public TipComImplements<ITfEditSession> {
   STDMETHODIMP DoEditSession(TfEditCookie edit_cookie) override {
     RendererCommand command;
     bool no_layout = false;
-    UpdateCommand(text_service_.get(), context_.get(), edit_cookie, &command,
-                  &no_layout);
+    UpdateCommand(text_service_.get(), context_.get(), edit_cookie, true,
+                  &command, &no_layout);
     if (!no_layout || !command.visible()) {
       Win32RendererClient::OnUpdated(command);
     }
@@ -565,10 +584,7 @@ void TipUiHandlerConventional::OnFocusChange(
     TipTextService* text_service, ITfDocumentMgr* focused_document_manager) {
   if (!focused_document_manager) {
     // Empty document. Hide the renderer.
-    RendererCommand command;
-    command.set_type(RendererCommand::UPDATE);
-    command.set_visible(false);
-    Win32RendererClient::OnUpdated(command);
+    HideRenderer();
     return;
   }
 
@@ -579,15 +595,24 @@ void TipUiHandlerConventional::OnFocusChange(
   if (!context) {
     return;
   }
+  if (IsTextInputDisabled(context.get())) {
+    // The focus moved to a context which does not accept text input, e.g.
+    // Chrome focuses such a context when a text field loses the focus. Hide
+    // the renderer here, since no layout may be available in the context.
+    HideRenderer();
+    return;
+  }
   UpdateUiEditSessionImpl::BeginRequest(text_service, context.get());
 }
 
 bool TipUiHandlerConventional::Update(TipTextService* text_service,
                                       ITfContext* context,
-                                      TfEditCookie read_cookie) {
+                                      TfEditCookie read_cookie,
+                                      bool show_indicator) {
   RendererCommand command;
   bool no_layout = false;
-  UpdateCommand(text_service, context, read_cookie, &command, &no_layout);
+  UpdateCommand(text_service, context, read_cookie, show_indicator, &command,
+                &no_layout);
   if (!no_layout || !command.visible()) {
     Win32RendererClient::OnUpdated(command);
   }

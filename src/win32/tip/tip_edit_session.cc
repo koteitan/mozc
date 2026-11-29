@@ -638,8 +638,11 @@ bool TipEditSession::OnLayoutChangedAsync(TipTextService* text_service,
 
 bool TipEditSession::OnSetFocusAsync(TipTextService* text_service,
                                      ITfDocumentMgr* document_manager) {
+  // Update the UI for the newly focused document. It is hidden when the focus
+  // moves to a document which does not accept text input, e.g. the one which
+  // Chrome focuses while no text field is focused.
+  TipUiHandler::OnFocusChange(text_service, document_manager);
   if (document_manager == nullptr) {
-    TipUiHandler::OnFocusChange(text_service, nullptr);
     return true;
   }
 

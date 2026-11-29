@@ -49,8 +49,9 @@ class TipUiHandlerConventional {
   static void OnDeactivate();
   static void OnFocusChange(TipTextService* text_service,
                             ITfDocumentMgr* focused_document_manager);
+  // Updates the UI. The mode indicator is hidden if |show_indicator| is false.
   static bool Update(TipTextService* text_service, ITfContext* context,
-                     TfEditCookie read_cookie);
+                     TfEditCookie read_cookie, bool show_indicator);
   static bool OnDllProcessAttach(HINSTANCE module_handle, bool static_loading);
   static void OnDllProcessDetach(HINSTANCE module_handle,
                                  bool process_shutdown);
