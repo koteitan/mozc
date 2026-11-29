@@ -34,7 +34,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
-#include <optional>
 
 #include "absl/log/check.h"
 #include "base/coordinates.h"
@@ -59,47 +58,6 @@ namespace {
 constexpr uint32_t kHideWindowDelay = 500;  // msec
 const POINT kInvalidMousePosition = {-65535, -65535};
 
-// A typical suggestion window, which is laid out to estimate the height of
-// the suggestion window before the first one is shown.
-constexpr int kTypicalSuggestionSize = 3;
-constexpr char kTypicalSuggestionValue[] = "候補";
-constexpr char kTypicalSuggestionFooterLabel[] = "Tabキーで選択";
-
-// Returns the working area of the monitor which contains |point|, or an empty
-// rect if it is not available.
-Rect GetWorkingArea(const Point& point) {
-  CRect area;
-  if (!GetWorkingAreaFromPoint(CPoint(point.x, point.y), &area)) {
-    return Rect();
-  }
-  return Rect(area.left, area.top, area.Width(), area.Height());
-}
-
-// Returns the rect of the main candidate window of |window_size| placed along
-// the composition target in |candidate_layout|.
-Rect GetMainWindowRect(const CandidateWindowLayout& candidate_layout,
-                       const Size& window_size, const Point& zero_point,
-                       const Rect& working_area, bool vertical) {
-  // Equating |exclusion_area| with |preedit_rect| generally works well and
-  // makes most of users happy.
-  const CRect rect(candidate_layout.exclude_region());
-  const Rect preedit_rect(rect.left, rect.top, rect.Width(), rect.Height());
-  // Sometimes |target_point| is set to the top-left of the exclusion area
-  // but WindowUtil does not support this case yet.
-  // As a workaround, use |preedit_rect.Bottom()| for y-coordinate of the
-  // |target_point|.
-  // TODO(yukawa): Fix WindowUtil to support this case.
-  // TODO(yukawa): Add more unit tests.
-  Point target_point(candidate_layout.position().x,
-                     candidate_layout.position().y);
-  if (!vertical) {
-    target_point.y = preedit_rect.Bottom();
-  }
-  return WindowUtil::GetWindowRectForMainWindowFromTargetPointAndPreedit(
-      target_point, preedit_rect, window_size, zero_point, working_area,
-      vertical);
-}
-
 }  // namespace
 
 WindowManager::WindowManager(TextRenderer* text_renderer)
@@ -112,9 +70,7 @@ WindowManager::WindowManager(TextRenderer* text_renderer)
       send_command_interface_(nullptr),
       last_position_(kInvalidMousePosition),
       candidates_finger_print_(0),
-      thread_id_(0),
-      suggest_window_height_(0),
-      suggest_window_dpi_(0) {}
+      thread_id_(0) {}
 
 WindowManager::~WindowManager() {}
 
@@ -168,6 +124,8 @@ void WindowManager::HideAllWindows() {
 //   with unit tests so that LayoutManager can handle both composition windows
 //   and candidate windows.
 void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
+  typedef mozc::commands::RendererCommand::ApplicationInfo ApplicationInfo;
+
   // Hide all UI elements if |command.visible()| is false.
   if (!command.visible()) {
     cascading_window_->ShowWindow(SW_HIDE);
@@ -176,89 +134,6 @@ void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
     infolist_window_->DelayHide(0);
     return;
   }
-
-  const std::optional<Rect> main_window_rect = UpdateCandidateWindows(command);
-  UpdateIndicator(command, main_window_rect);
-}
-
-void WindowManager::UpdateIndicator(
-    const commands::RendererCommand& command,
-    const std::optional<Rect>& main_window_rect) {
-  const commands::RendererCommand::ApplicationInfo& app_info =
-      command.application_info();
-  if (!app_info.has_indicator_info()) {
-    // The indicator is kept shown while the client keeps sending
-    // |indicator_info|, so it is hidden when the client stops sending it.
-    indicator_window_->Hide();
-    return;
-  }
-
-  // The indicator is put right of the caret when the main candidate window
-  // is below the caret, and below the caret when the window is above it, so
-  // that the window does not cover the indicator. While the window is not
-  // shown, its side is decided from where the next suggestion window would be
-  // placed, so that the indicator stays at the same place when the suggestion
-  // window appears. In vertical writing, the indicator is always put below.
-  IndicatorWindow::Placement placement =
-      IndicatorWindow::Placement::kBelowCaret;
-  CandidateWindowLayout candidate_layout;
-  if (LayoutManager::GetWritingDirection(app_info) !=
-          LayoutManager::VERTICAL_WRITING &&
-      layout_manager_->LayoutCandidateWindow(app_info, &candidate_layout)) {
-    Rect window_rect;
-    if (main_window_rect.has_value()) {
-      window_rect = *main_window_rect;
-    } else {
-      const Point target_point(candidate_layout.position().x,
-                               candidate_layout.position().y);
-      const uint32_t dpi = GetDpiForPoint(target_point.x, target_point.y);
-      // The width does not affect whether the window is put above or below.
-      const Size window_size(1, GetExpectedSuggestWindowHeight(dpi));
-      window_rect =
-          GetMainWindowRect(candidate_layout, window_size, Point(0, 0),
-                            GetWorkingArea(target_point), false);
-    }
-    const CRect caret(candidate_layout.exclude_region());
-    // The candidate window is below the caret if its center is lower than
-    // the center of the caret.
-    if (window_rect.Top() + window_rect.Bottom() >= caret.top + caret.bottom) {
-      placement = IndicatorWindow::Placement::kRightOfCaret;
-    }
-  }
-  indicator_window_->OnUpdate(command, layout_manager_.get(), placement);
-}
-
-int WindowManager::GetExpectedSuggestWindowHeight(uint32_t dpi) {
-  if (suggest_window_height_ == 0 || suggest_window_dpi_ == 0) {
-    // No suggestion window has been shown yet. Lay out the main window, which
-    // is hidden now, with a typical suggestion window to estimate the height.
-    // The main window is laid out again before it is shown.
-    text_renderer_->OnDpiChanged(dpi);
-    main_window_->UpdateDpi(dpi);
-    commands::CandidateWindow candidate_window;
-    candidate_window.set_category(commands::SUGGESTION);
-    candidate_window.set_display_type(commands::MAIN);
-    candidate_window.set_size(kTypicalSuggestionSize);
-    candidate_window.set_position(0);
-    for (int i = 0; i < kTypicalSuggestionSize; ++i) {
-      commands::CandidateWindow::Candidate* candidate =
-          candidate_window.add_candidate();
-      candidate->set_index(i);
-      candidate->set_value(kTypicalSuggestionValue);
-      candidate->set_id(i);
-    }
-    candidate_window.mutable_footer()->set_label(kTypicalSuggestionFooterLabel);
-    main_window_->UpdateLayout(candidate_window);
-    suggest_window_height_ = main_window_->GetLayoutSize().height;
-    suggest_window_dpi_ = dpi;
-  }
-  // Scale the height in case the DPI has changed since it was laid out.
-  return ::MulDiv(suggest_window_height_, dpi, suggest_window_dpi_);
-}
-
-std::optional<Rect> WindowManager::UpdateCandidateWindows(
-    const commands::RendererCommand& command) {
-  typedef mozc::commands::RendererCommand::ApplicationInfo ApplicationInfo;
 
   // We assume |output| exists in the renderer command
   // for all |RendererCommand::UPDATE| renderer messages.
@@ -300,12 +175,27 @@ std::optional<Rect> WindowManager::UpdateCandidateWindows(
     }
   }
 
+  // The indicator is kept shown while the client keeps sending
+  // |indicator_info|, also while the candidate windows are shown. It is put
+  // right of the caret, so the candidate windows, which are put above or below
+  // the line, do not cover it. In vertical writing, it is put below the caret.
+  if (app_info.has_indicator_info()) {
+    const IndicatorWindow::Placement placement =
+        LayoutManager::GetWritingDirection(app_info) ==
+                LayoutManager::VERTICAL_WRITING
+            ? IndicatorWindow::Placement::kBelowCaret
+            : IndicatorWindow::Placement::kRightOfCaret;
+    indicator_window_->OnUpdate(command, layout_manager_.get(), placement);
+  } else {
+    indicator_window_->Hide();
+  }
+
   if (!output.has_candidate_window()) {
     // Hide candidate windows because there is no candidate to be displayed.
     cascading_window_->ShowWindow(SW_HIDE);
     main_window_->ShowWindow(SW_HIDE);
     infolist_window_->DelayHide(0);
-    return std::nullopt;
+    return;
   }
 
   if (is_suggest && !show_suggest) {
@@ -313,7 +203,7 @@ std::optional<Rect> WindowManager::UpdateCandidateWindows(
     cascading_window_->ShowWindow(SW_HIDE);
     main_window_->ShowWindow(SW_HIDE);
     infolist_window_->DelayHide(0);
-    return std::nullopt;
+    return;
   }
 
   if (is_convert_or_predict && !show_candidate) {
@@ -322,7 +212,7 @@ std::optional<Rect> WindowManager::UpdateCandidateWindows(
     cascading_window_->ShowWindow(SW_HIDE);
     main_window_->ShowWindow(SW_HIDE);
     infolist_window_->DelayHide(0);
-    return std::nullopt;
+    return;
   }
 
   const commands::CandidateWindow& candidate_window = output.candidate_window();
@@ -330,7 +220,7 @@ std::optional<Rect> WindowManager::UpdateCandidateWindows(
     cascading_window_->ShowWindow(SW_HIDE);
     main_window_->ShowWindow(SW_HIDE);
     infolist_window_->DelayHide(0);
-    return std::nullopt;
+    return;
   }
 
   if (!candidate_layout.initialized()) {
@@ -342,7 +232,7 @@ std::optional<Rect> WindowManager::UpdateCandidateWindows(
     cascading_window_->ShowWindow(SW_HIDE);
     main_window_->ShowWindow(SW_HIDE);
     infolist_window_->DelayHide(0);
-    return std::nullopt;
+    return;
   }
 
   // Currently, we do not use finger print.
@@ -368,26 +258,45 @@ std::optional<Rect> WindowManager::UpdateCandidateWindows(
     main_window_->UpdateLayout(candidate_window);
   }
   const Size main_window_size = main_window_->GetLayoutSize();
-  if (is_suggest) {
-    // Remember the height to predict where the next suggestion window will be
-    // placed. See UpdateIndicator().
-    suggest_window_height_ = main_window_size.height;
-    suggest_window_dpi_ = target_dpi;
-  }
 
   // Obtain the monitor's working area
-  const Rect working_area = GetWorkingArea(target_point);
+  Rect working_area;
+  {
+    CRect area;
+    if (GetWorkingAreaFromPoint(CPoint(target_point.x, target_point.y),
+                                &area)) {
+      working_area = Rect(area.left, area.top, area.Width(), area.Height());
+    }
+  }
 
   // We prefer the left position of candidate strings is aligned to
   // that of preedit.
   const Point main_window_zero_point(
       main_window_->GetCandidateColumnInClientCord().Left(), 0);
 
-  const bool vertical = (LayoutManager::GetWritingDirection(app_info) ==
-                         LayoutManager::VERTICAL_WRITING);
-  const Rect main_window_rect =
-      GetMainWindowRect(candidate_layout, main_window_size,
-                        main_window_zero_point, working_area, vertical);
+  Rect main_window_rect;
+  {
+    // Equating |exclusion_area| with |preedit_rect| generally works well and
+    // makes most of users happy.
+    const CRect rect(candidate_layout.exclude_region());
+    const Rect preedit_rect(rect.left, rect.top, rect.Width(), rect.Height());
+    const bool vertical = (LayoutManager::GetWritingDirection(app_info) ==
+                           LayoutManager::VERTICAL_WRITING);
+    // Sometimes |target_point| is set to the top-left of the exclusion area
+    // but WindowUtil does not support this case yet.
+    // As a workaround, use |preedit_rect.Bottom()| for y-coordinate of the
+    // |target_point|.
+    // TODO(yukawa): Fix WindowUtil to support this case.
+    // TODO(yukawa): Add more unit tests.
+    Point new_target_point = target_point;
+    if (!vertical) {
+      new_target_point.y = preedit_rect.Bottom();
+    }
+    main_window_rect =
+        WindowUtil::GetWindowRectForMainWindowFromTargetPointAndPreedit(
+            new_target_point, preedit_rect, main_window_size,
+            main_window_zero_point, working_area, vertical);
+  }
 
   const DWORD set_windows_pos_flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
   main_window_->SetWindowPos(HWND_TOPMOST, main_window_rect.Left(),
@@ -497,7 +406,6 @@ std::optional<Rect> WindowManager::UpdateCandidateWindows(
     }
     cascading_window_->ShowWindow(SW_HIDE);
   }
-  return main_window_rect;
 }
 
 bool WindowManager::IsAvailable() const {
