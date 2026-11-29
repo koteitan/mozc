@@ -84,6 +84,10 @@ message RendererCommand {
   // Visual information about mode indicator.
   message IndicatorInfo {
     optional Status status = 1;
+    // Position of the character just after the caret. The indicator may be
+    // shown next to the caret. |composition_target| is used instead if this
+    // is missing.
+    optional CharacterPosition caret = 2;
   }
 
   // Application information Mozc UI is attaching

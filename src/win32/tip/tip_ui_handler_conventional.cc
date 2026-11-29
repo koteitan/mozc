@@ -31,12 +31,19 @@
 
 #include <msctf.h>
 #include <wil/com.h>
+// clang-format off
 #include <windows.h>
+#include <imm.h>
+// clang-format on
 
 #include <cstddef>
+#include <string>
 #include <utility>
 
 #include "absl/log/check.h"
+#include "absl/strings/string_view.h"
+#include "base/strings/unicode.h"
+#include "base/util.h"
 #include "base/win32/com.h"
 #include "base/win32/wide_char.h"
 #include "base/win32/win_util.h"
@@ -197,34 +204,15 @@ wil::com_ptr_nothrow<ITfRange> GetSelectionRange(ITfContext* context,
   return selection_range;
 }
 
-// This function updates RendererCommand::CharacterPosition to emulate
-// IMM32-based client. Ideally we'd better to define new field for TSF Mozc
-// into which the result of ITfContextView::GetTextExt is stored.
-// TODO(yukawa): Replace FillCharPosition with new one designed for TSF.
-bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
-                      TfEditCookie read_cookie, bool has_composition,
-                      ApplicationInfo* app_info, bool* no_layout) {
-  if (private_context == nullptr) {
-    return false;
-  }
-  bool dummy_no_layout = false;
-  if (no_layout == nullptr) {
-    no_layout = &dummy_no_layout;
-  }
+// Fills |position| with the position of the character at |target_pos| from
+// the start of |range|. Sets |no_layout| to true and returns true without
+// filling |position| if the layout is not available. |text_rect| receives the
+// rect of the character unless it is nullptr.
+bool FillCharPositionInRange(ITfContext* context, TfEditCookie read_cookie,
+                             ITfRange* range, size_t target_pos,
+                             RendererCommand::CharacterPosition* position,
+                             bool* no_layout, RECT* text_rect_out) {
   *no_layout = false;
-
-  if (!app_info->has_target_window_handle()) {
-    return false;
-  }
-
-  (void)WinUtil::DecodeWindowHandle(app_info->target_window_handle());
-
-  wil::com_ptr_nothrow<ITfRange> range =
-      has_composition ? GetCompositionRange(context, read_cookie)
-                      : GetSelectionRange(context, read_cookie);
-  if (!range) {
-    return false;
-  }
   wil::com_ptr_nothrow<ITfRange> target_range;
   if (FAILED(range->Clone(&target_range))) {
     return false;
@@ -233,12 +221,10 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
     return false;
   }
 
-  const commands::Output& output = private_context->last_output();
   LONG shifted = 0;
   if (FAILED(target_range->Collapse(read_cookie, TF_ANCHOR_START))) {
     return false;
   }
-  const size_t target_pos = GetTargetPos(output);
   if (FAILED(target_range->ShiftStart(read_cookie, target_pos, &shifted,
                                       nullptr))) {
     return false;
@@ -272,18 +258,19 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
     // Any other errors are unexpected.
     return false;
   }
+  if (text_rect_out != nullptr) {
+    *text_rect_out = text_rect;
+  }
 
-  RendererCommand::CharacterPosition* composition_target =
-      app_info->mutable_composition_target();
-  composition_target->set_position(0);
+  position->set_position(0);
 
   bool vertical_writing = false;
   if (SUCCEEDED(TipRangeUtil::IsVerticalWriting(target_range.get(), read_cookie,
                                                 &vertical_writing))) {
-    composition_target->set_vertical_writing(vertical_writing);
+    position->set_vertical_writing(vertical_writing);
   }
 
-  RendererCommand::Point* point = composition_target->mutable_top_left();
+  RendererCommand::Point* point = position->mutable_top_left();
   if (vertical_writing) {
     // [Vertical Writing]
     //    |
@@ -297,7 +284,7 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
     //   (Base Line)
     point->set_x(text_rect.right);
     point->set_y(text_rect.top);
-    composition_target->set_line_height(text_rect.right - text_rect.left);
+    position->set_line_height(text_rect.right - text_rect.left);
   } else {
     // [Horizontal Writing]
     //    (pt)
@@ -308,16 +295,151 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
     //   --+-----+---------->  (Base Line)
     point->set_x(text_rect.left);
     point->set_y(text_rect.top);
-    composition_target->set_line_height(text_rect.bottom - text_rect.top);
+    position->set_line_height(text_rect.bottom - text_rect.top);
   }
 
-  RendererCommand::Rectangle* area =
-      composition_target->mutable_document_area();
+  RendererCommand::Rectangle* area = position->mutable_document_area();
   area->set_left(document_rect.left);
   area->set_top(document_rect.top);
   area->set_right(document_rect.right);
   area->set_bottom(document_rect.bottom);
 
+  return true;
+}
+
+// This function updates RendererCommand::CharacterPosition to emulate
+// IMM32-based client. Ideally we'd better to define new field for TSF Mozc
+// into which the result of ITfContextView::GetTextExt is stored.
+// TODO(yukawa): Replace FillCharPosition with new one designed for TSF.
+bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
+                      TfEditCookie read_cookie, bool has_composition,
+                      ApplicationInfo* app_info, bool* no_layout) {
+  if (private_context == nullptr) {
+    return false;
+  }
+  bool dummy_no_layout = false;
+  if (no_layout == nullptr) {
+    no_layout = &dummy_no_layout;
+  }
+  *no_layout = false;
+
+  if (!app_info->has_target_window_handle()) {
+    return false;
+  }
+
+  (void)WinUtil::DecodeWindowHandle(app_info->target_window_handle());
+
+  wil::com_ptr_nothrow<ITfRange> range =
+      has_composition ? GetCompositionRange(context, read_cookie)
+                      : GetSelectionRange(context, read_cookie);
+  if (!range) {
+    return false;
+  }
+
+  RendererCommand::CharacterPosition composition_target;
+  if (!FillCharPositionInRange(context, read_cookie, range.get(),
+                               GetTargetPos(private_context->last_output()),
+                               &composition_target, no_layout, nullptr)) {
+    return false;
+  }
+  if (!*no_layout) {
+    *app_info->mutable_composition_target() = std::move(composition_target);
+  }
+  return true;
+}
+
+// Returns the number of cells which |text| occupies in a terminal, where a
+// full-width character occupies 2 cells.
+int GetCellCount(absl::string_view text) {
+  int cells = 0;
+  for (const char32_t c : Utf8AsChars32(text)) {
+    cells += Util::GetFormType(c) == Util::FULL_WIDTH ? 2 : 1;
+  }
+  return cells;
+}
+
+// Returns the width of a cell for a half-width character in |window|, or 0 if
+// it is unknown. |start_rect| is the rect of the first character of the
+// composition and |line_height| is the height of the line.
+int GetCellWidth(HWND window, const RECT& start_rect, int line_height) {
+  const auto is_cell_width = [line_height](int width) {
+    return 0 < width && width <= line_height;
+  };
+  // IMM32 applications such as WezTerm set the cell at the terminal cursor as
+  // the area which the candidate window excludes.
+  if (window != nullptr) {
+    const HIMC imc = ::ImmGetContext(window);
+    if (imc != nullptr) {
+      CANDIDATEFORM form = {};
+      const bool excluded = ::ImmGetCandidateWindow(imc, 0, &form) &&
+                            form.dwStyle == CFS_EXCLUDE;
+      ::ImmReleaseContext(window, imc);
+      const int width = form.rcArea.right - form.rcArea.left;
+      if (excluded && is_cell_width(width)) {
+        return width;
+      }
+    }
+  }
+  const int width = start_rect.right - start_rect.left;
+  return width > 1 && is_cell_width(width) ? width : 0;
+}
+
+// Fills |caret| with the position of the character just after the caret and
+// returns true if it is available. While a composition exists, the caret is
+// in the composition (at its end while converting).
+bool FillCaretPosition(const TipPrivateContext& private_context,
+                       ITfContext* context, TfEditCookie read_cookie,
+                       HWND window, RendererCommand::CharacterPosition* caret) {
+  wil::com_ptr_nothrow<ITfRange> range = GetSelectionRange(context, read_cookie);
+  if (!range) {
+    return false;
+  }
+  bool no_layout = false;
+  if (!FillCharPositionInRange(context, read_cookie, range.get(), 0, caret,
+                               &no_layout, nullptr) ||
+      no_layout) {
+    return false;
+  }
+
+  // Some applications report the same position for every character of the
+  // composition. Terminals using IMM32, such as WezTerm, report the cell of
+  // the terminal cursor, which does not move until the composition is
+  // committed. In that case, the caret is estimated from the number of cells
+  // which the composition before the caret occupies.
+  const commands::Output& output = private_context.last_output();
+  if (!output.has_preedit() || output.preedit().cursor() == 0 ||
+      caret->vertical_writing()) {
+    return true;
+  }
+  wil::com_ptr_nothrow<ITfRange> composition_range =
+      GetCompositionRange(context, read_cookie);
+  if (!composition_range) {
+    return true;
+  }
+  RendererCommand::CharacterPosition start;
+  RECT start_rect = {};
+  if (!FillCharPositionInRange(context, read_cookie, composition_range.get(),
+                               0, &start, &no_layout, &start_rect) ||
+      no_layout) {
+    return true;
+  }
+  if (start.top_left().x() != caret->top_left().x() ||
+      start.top_left().y() != caret->top_left().y()) {
+    // The application reports the position of each character.
+    return true;
+  }
+  const int cell_width =
+      GetCellWidth(window, start_rect, static_cast<int>(start.line_height()));
+  if (cell_width == 0) {
+    return true;
+  }
+  std::string preedit_text;
+  for (const Segment& segment : output.preedit().segment()) {
+    preedit_text.append(segment.value());
+  }
+  const int cells = GetCellCount(
+      Util::Utf8SubString(preedit_text, 0, output.preedit().cursor()));
+  caret->mutable_top_left()->set_x(start.top_left().x() + cells * cell_width);
   return true;
 }
 
@@ -360,6 +482,16 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
           input_mode_manager->GetEffectiveOpenClose());
       info->mutable_status()->set_mode(
           input_mode_manager->GetEffectiveConversionMode());
+      // The renderer may show the indicator next to the caret.
+      const HWND window =
+          app_info->has_target_window_handle()
+              ? WinUtil::DecodeWindowHandle(app_info->target_window_handle())
+              : nullptr;
+      RendererCommand::CharacterPosition caret;
+      if (FillCaretPosition(*private_context, context, read_cookie, window,
+                            &caret)) {
+        *info->mutable_caret() = std::move(caret);
+      }
     }
   }
 

@@ -32,8 +32,11 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 
+#include "base/coordinates.h"
 #include "client/client_interface.h"
 #include "protocol/renderer_command.pb.h"
 #include "renderer/win32/candidate_window.h"
@@ -66,6 +69,17 @@ class WindowManager {
   void PreTranslateMessage(const MSG& message);
 
  private:
+  // Updates the candidate windows and returns the rect of the main candidate
+  // window if it is shown.
+  std::optional<Rect> UpdateCandidateWindows(
+      const commands::RendererCommand& command);
+  // Updates the mode indicator. |main_window_rect| is the rect of the main
+  // candidate window if it is shown.
+  void UpdateIndicator(const commands::RendererCommand& command,
+                       const std::optional<Rect>& main_window_rect);
+  // Returns the expected height of the suggestion window at |dpi|.
+  int GetExpectedSuggestWindowHeight(uint32_t dpi);
+
   TextRenderer* text_renderer_;  // Not owned.
   std::unique_ptr<CandidateWindow> main_window_;
   std::unique_ptr<CandidateWindow> cascading_window_;
@@ -76,6 +90,10 @@ class WindowManager {
   POINT last_position_;
   int candidates_finger_print_;
   DWORD thread_id_;
+  // Height of the last suggestion window in pixels and the DPI at which it
+  // was laid out. The height is 0 until it is known.
+  int suggest_window_height_;
+  uint32_t suggest_window_dpi_;
 };
 
 }  // namespace win32

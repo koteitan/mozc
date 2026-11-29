@@ -67,20 +67,20 @@ constexpr int kDefaultDPI = 96;
 // TODO(yukawa): Support mouse operations before we add a GUI feature which
 //     requires UI interaction by mouse and/or touch. (b/2954874)
 // WS_EX_TRANSPARENT passes mouse clicks through the indicator, which is kept
-// shown just below the caret.
+// shown just below or right of the caret.
 typedef CWinTraits<WS_POPUP | WS_DISABLED,
                    WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST |
                        WS_EX_NOACTIVATE | WS_EX_TRANSPARENT>
     IndicatorWindowTraits;
 
-// The indicator is a small asterisk "*" kept shown just below the caret while
-// the Japanese input mode (Hiragana or Katakana) is active. Nothing is shown
-// in the other modes.
+// The indicator is a small asterisk "*" kept shown just below or right of the
+// caret while the Japanese input mode (Hiragana or Katakana) is active.
+// Nothing is shown in the other modes.
 // Size of the asterisk in DIPs.
 constexpr double kAsteriskSize = 9.0;
 // Width of the strokes of the asterisk in DIPs.
 constexpr double kAsteriskStrokeWidth = 1.3;
-// Gap between the bottom of the caret and the top of the asterisk in DIPs.
+// Gap between the caret and the asterisk in DIPs.
 constexpr double kAsteriskGap = 1.0;
 // Color of the asterisk (#e06c75).
 constexpr uint8_t kAsteriskRed = 0xe0;
@@ -201,7 +201,7 @@ class IndicatorWindow::WindowImpl
   END_MSG_MAP()
 
   void OnUpdate(const commands::RendererCommand& command,
-                LayoutManager* layout_manager) {
+                LayoutManager* layout_manager, Placement placement) {
     if (!command.has_visible() || !command.visible() ||
         !command.has_application_info() ||
         !command.application_info().has_indicator_info() ||
@@ -210,17 +210,36 @@ class IndicatorWindow::WindowImpl
       return;
     }
     const ApplicationInfo& app_info = command.application_info();
+    if (!asterisk_ || !IsJapaneseMode(app_info.indicator_info().status())) {
+      HideIndicator();
+      return;
+    }
     IndicatorWindowLayout indicator_layout;
-    if (!asterisk_ || !IsJapaneseMode(app_info.indicator_info().status()) ||
+    bool laid_out = false;
+    if (placement == Placement::kRightOfCaret &&
+        app_info.indicator_info().has_caret()) {
+      // Lay out the indicator at the caret instead of the composition target.
+      ApplicationInfo caret_app_info = app_info;
+      *caret_app_info.mutable_composition_target() =
+          app_info.indicator_info().caret();
+      laid_out = layout_manager->LayoutIndicatorWindow(caret_app_info,
+                                                       &indicator_layout);
+    }
+    if (!laid_out &&
         !layout_manager->LayoutIndicatorWindow(app_info, &indicator_layout)) {
       HideIndicator();
       return;
     }
 
-    const CPoint top_left(
-        indicator_layout.window_rect.left,
-        indicator_layout.window_rect.bottom +
-            static_cast<int>(std::lround(kAsteriskGap * dpi_scaling_)));
+    // |window_rect| is a rect of 1 pixel width at the left edge of the
+    // character, with the height of the line.
+    const RECT& caret = indicator_layout.window_rect;
+    const int gap = static_cast<int>(std::lround(kAsteriskGap * dpi_scaling_));
+    const CPoint top_left =
+        placement == Placement::kRightOfCaret
+            ? CPoint(caret.right + gap,
+                     (caret.top + caret.bottom - asterisk_size_.cy) / 2)
+            : CPoint(caret.left, caret.bottom + gap);
     if (IsWindowVisible() && top_left == top_left_) {
       return;
     }
@@ -305,8 +324,9 @@ void IndicatorWindow::Initialize() {
 void IndicatorWindow::Destroy() { impl_->DestroyWindow(); }
 
 void IndicatorWindow::OnUpdate(const commands::RendererCommand& command,
-                               LayoutManager* layout_manager) {
-  impl_->OnUpdate(command, layout_manager);
+                               LayoutManager* layout_manager,
+                               Placement placement) {
+  impl_->OnUpdate(command, layout_manager, placement);
 }
 
 void IndicatorWindow::Hide() { impl_->HideIndicator(); }

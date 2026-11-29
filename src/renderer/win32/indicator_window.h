@@ -42,6 +42,15 @@ namespace win32 {
 
 class IndicatorWindow {
  public:
+  // Where the indicator is shown.
+  enum class Placement {
+    // Just below the composition target, which is the caret while nothing is
+    // composed.
+    kBelowCaret,
+    // Just right of the caret.
+    kRightOfCaret,
+  };
+
   IndicatorWindow();
   IndicatorWindow(const IndicatorWindow&) = delete;
   IndicatorWindow& operator=(const IndicatorWindow&) = delete;
@@ -50,7 +59,7 @@ class IndicatorWindow {
   void Initialize();
   void Destroy();
   void OnUpdate(const commands::RendererCommand& command,
-                LayoutManager* layout_manager);
+                LayoutManager* layout_manager, Placement placement);
   void Hide();
 
  private:
