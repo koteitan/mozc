@@ -118,10 +118,10 @@ HRESULT TipLangBar::InitLangBar(TipLangBarCallback* text_service) {
         {kTipLangBarItemTypeDefault, TipLangBarCallback::kProperty,
          IDS_PROPERTY, 0},
         {kTipLangBarItemTypeSeparator, 0, 0, 0},
+        {kTipLangBarItemTypeGrayed, TipLangBarCallback::kForkVersion,
+         IDS_FORK_VERSION, 0},
         {kTipLangBarItemTypeDefault, TipLangBarCallback::kAbout, IDS_ABOUT, 0},
         {kTipLangBarItemTypeDefault, TipLangBarCallback::kHelp, IDS_HELP, 0},
-        {kTipLangBarItemTypeGrayed, TipLangBarCallback::kVersion, IDS_VERSION,
-         0},
     };
 
     auto input_mode_menu = MakeComPtr<TipLangBarButton>(text_service);

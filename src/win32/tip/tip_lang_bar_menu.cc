@@ -45,12 +45,19 @@
 #include <algorithm>
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
-#include "base/version.h"
+#include "absl/algorithm/container.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/string_view.h"
+#include "base/file_util.h"
+#include "base/system_util.h"
 #include "base/win32/com.h"
 #include "base/win32/com_implements.h"
-#include "base/win32/wide_char.h"
 #include "win32/base/tsf_profile.h"
 #include "win32/tip/tip_dll_module.h"
 #include "win32/tip/tip_lang_bar_callback.h"
@@ -79,18 +86,46 @@ HICON LoadIconFromResource(HINSTANCE instance, UINT icon_id) {
                                         LR_CREATEDIBSECTION));
 }
 
-// Replaces "%s" in |text| with the version of this module, e.g.
-// "Version %s" -> "Version 3.35.6354.100".
-void FillVersion(wchar_t* text, size_t size) {
-  std::wstring result(text);
-  const std::wstring::size_type pos = result.find(L"%s");
-  if (pos == std::wstring::npos) {
-    return;
+// The file in the install directory that holds the version of this fork,
+// "<major>.<minor>.<TIP version>.<revision>" (all integers), e.g. "1.0.2.1".
+constexpr char kForkVersionFileName[] = "fork_version.txt";
+
+// Reads the version of this fork from kForkVersionFileName. It is read every
+// time the menu is shown so that the installer can update the shown version
+// without reloading this DLL into the running applications. Returns "?" when
+// the file is missing or malformed.
+std::wstring ReadForkVersion() {
+  const absl::StatusOr<std::string> contents = FileUtil::GetContents(
+      FileUtil::JoinPath(SystemUtil::GetServerDirectory(),
+                         kForkVersionFileName));
+  if (!contents.ok()) {
+    return L"?";
   }
-  result.replace(pos, 2, Utf8ToWide(Version::GetMozcVersion()));
-  const size_t length = std::min(result.size(), size - 1);
-  std::copy_n(result.data(), length, text);
-  text[length] = L'\0';
+  const absl::string_view version = absl::StripAsciiWhitespace(*contents);
+  const std::vector<absl::string_view> numbers = absl::StrSplit(version, '.');
+  if (numbers.size() != 4) {
+    return L"?";
+  }
+  for (const absl::string_view number : numbers) {
+    if (number.empty() || number.size() > 9 ||
+        !absl::c_all_of(number, absl::ascii_isdigit)) {
+      return L"?";
+    }
+  }
+  // |version| consists of ASCII digits and dots only.
+  return std::wstring(version.begin(), version.end());
+}
+
+// Replaces "%s" in |format| with |value|, e.g.
+// ("fork v%s", "1.0.2.1") -> "fork v1.0.2.1".
+std::wstring ReplacePlaceholder(std::wstring_view format,
+                                std::wstring_view value) {
+  std::wstring result(format);
+  const std::wstring::size_type pos = result.find(L"%s");
+  if (pos != std::wstring::npos) {
+    result.replace(pos, 2, value);
+  }
+  return result;
 }
 
 }  // namespace
@@ -107,9 +142,6 @@ HRESULT TipLangBarMenuDataArray::Init(HINSTANCE instance,
       // Retrieve the menu text and button icon.
       ::LoadString(instance, menu[i].text_id_, &data.text_[0],
                    std::size(data.text_));
-      if (menu[i].item_id_ == TipLangBarCallback::kVersion) {
-        FillVersion(data.text_, std::size(data.text_));
-      }
     }
     data.flags_ = menu[i].flags_;
     data.item_id_ = menu[i].item_id_;
@@ -203,6 +235,8 @@ STDMETHODIMP TipLangBarButton::OnClick(TfLBIClick click, POINT point,
     return S_OK;
   }
 
+  // Holds the text of the fork version item until the menu is built.
+  std::wstring fork_version_text;
   wil::unique_hmenu menu(::CreatePopupMenu());
   for (size_t i = 0; i < menu_data_size(); ++i) {
     TipLangBarMenuData* data = menu_data(i);
@@ -221,6 +255,10 @@ STDMETHODIMP TipLangBarButton::OnClick(TfLBIClick click, POINT point,
 
       info.fMask |= MIIM_STRING;
       info.dwTypeData = data->text_;
+      if (data->item_id_ == TipLangBarCallback::kForkVersion) {
+        fork_version_text = ReplacePlaceholder(data->text_, ReadForkVersion());
+        info.dwTypeData = fork_version_text.data();
+      }
 
       switch (data->flags_) {
         case TF_LBMENUF_RADIOCHECKED:

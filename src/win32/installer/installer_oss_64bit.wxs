@@ -130,14 +130,23 @@
        TODO: Consider migrating to "MajorUpgrade" rule.
        See https://github.com/google/mozc/issues/734#issuecomment-1524294119
     -->
+    <!--
+       This fork keeps the upstream version, so a new build often has the same
+       version as the installed one, or even an older one. Replace any installed
+       version, including a newer one, instead of refusing to install.
+    -->
     <Upgrade Id="$(var.UpgradeCode)">
-      <UpgradeVersion Minimum="0.0.0.0" IncludeMinimum="yes" Maximum="$(var.MozcVersion)" IncludeMaximum="yes" OnlyDetect="no" Property="UPGRADING" />
-      <UpgradeVersion Minimum="$(var.MozcVersion)" IncludeMinimum="no" OnlyDetect="yes" Property="NEWERVERSIONDETECTED" />
+      <UpgradeVersion Minimum="0.0.0.0" IncludeMinimum="yes" OnlyDetect="no" Property="UPGRADING" />
     </Upgrade>
 
-    <UI>
-      <Error Id="4000" Message="新しいバージョンの Mozc が既にインストールされています。" />
-    </UI>
+    <!--
+       The new files are installed before the old product is removed (see
+       RemoveExistingProducts below), and by default Windows Installer does not
+       overwrite a file whose version is the same as or newer than the new one.
+       "a" makes it overwrite all the files, so that installing a build with
+       the same version actually replaces the files.
+    -->
+    <Property Id="REINSTALLMODE" Value="amus" />
 
     <Feature Id="MozcInstall" Title="Mozc" Level="1">
       <ComponentRef Id="MozcTIP32" />
@@ -170,6 +179,7 @@
       <ComponentRef Id="SysProcs" />
       <ComponentRef Id="PrelaunchProcesses" />
       <ComponentRef Id="CreditsEn" />
+      <ComponentRef Id="ForkVersion" />
     </Feature>
 
     <Binary Id="mozc_installer_helper.dll" SourceFile="$(var.CustomActions64Path)" />
@@ -189,7 +199,6 @@
     <CustomAction Id="SaveCustomActionData" DllEntry="SaveCustomActionData" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="RestoreServiceState" DllEntry="RestoreServiceState" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="StopCacheServiceForRollback" DllEntry="StopCacheService" Impersonate="no" Execute="rollback" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
-    <CustomAction Id="NewerVersionError" Error="4000" />
 
     <InstallExecuteSequence>
       <Custom Action="InitialInstallation" After="InstallInitialize" Condition="(NOT (REMOVE=&quot;ALL&quot;)) AND (NOT UPGRADING)" />
@@ -208,7 +217,6 @@
         needs to be callled before the InstallValidate action.
       -->
       <Custom Action="ShutdownServer" Before="InstallValidate" />
-      <Custom Action="NewerVersionError" After="FindRelatedProducts" Condition="NEWERVERSIONDETECTED" />
       <!--
         RemoveExistingProducts needs to be scheduled between InstallExecute and
         InstallFinalize to correctly deal with errors which occur when the old
@@ -341,6 +349,13 @@
             <File Id="$(var.QtWidgetsdFilename)" Name="$(var.QtWidgetsdFilename)" DiskId="1" Vital="yes" Checksum="yes" Source="$(var.QtDir)/bin/$(var.QtWidgetsdFilename)" />
           </Component>
         <?endif?>
+        <!--
+          The version of this fork. The TIP reads it every time the right-click
+          menu is shown, so updating it does not need to restart applications.
+        -->
+        <Component Id="ForkVersion">
+          <File Id="fork_version.txt" Name="fork_version.txt" DiskId="1" Vital="yes" Source="$(var.ForkVersionPath)" />
+        </Component>
         <Directory Id="DocumentsDir" Name="documents">
           <Component Id="CreditsEn">
             <File Id="credits_en.html" Name="credits_en.html" DiskId="1" Checksum="yes" Vital="yes" Source="$(var.DocumentsDir)/credits_en.html" />

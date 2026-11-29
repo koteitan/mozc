@@ -53,8 +53,9 @@ class TipLangBarCallback : public IUnknown {
     // Help Menu
     kHelp = 30,
     kAbout = 31,
-    // Shows the version. This item is grayed and cannot be selected.
-    kVersion = 32,
+    // Shows the version of this fork read from fork_version.txt. This item is
+    // grayed and cannot be selected.
+    kForkVersion = 32,
 
     // Shortcut commands
     kReconversion = 41,
