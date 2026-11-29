@@ -249,6 +249,14 @@ class IndicatorWindow::WindowImpl
 
   void HideIndicator() { ShowWindow(SW_HIDE); }
 
+  void MoveBy(int dx, int dy) {
+    if (!IsWindowVisible()) {
+      return;
+    }
+    top_left_.Offset(dx, dy);
+    UpdateWindow();
+  }
+
  private:
   void UpdateWindow() {
     wil::unique_hdc dc(::CreateCompatibleDC(nullptr));
@@ -330,6 +338,8 @@ void IndicatorWindow::OnUpdate(const commands::RendererCommand& command,
 }
 
 void IndicatorWindow::Hide() { impl_->HideIndicator(); }
+
+void IndicatorWindow::MoveBy(int dx, int dy) { impl_->MoveBy(dx, dy); }
 
 }  // namespace win32
 }  // namespace renderer

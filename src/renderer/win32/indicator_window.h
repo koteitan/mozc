@@ -61,6 +61,8 @@ class IndicatorWindow {
   void OnUpdate(const commands::RendererCommand& command,
                 LayoutManager* layout_manager, Placement placement);
   void Hide();
+  // Moves the indicator by (|dx|, |dy|) if it is shown.
+  void MoveBy(int dx, int dy);
 
  private:
   class WindowImpl;

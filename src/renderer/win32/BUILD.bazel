@@ -261,12 +261,15 @@ mozc_cc_library(
         ":win32_dpi_util",
         ":win32_renderer_util",
         "//base:coordinates",
+        "//base/win32:win_util",
+        "//bazel/win32:user32",
         "//client:client_interface",
         "//protocol:candidate_window_cc_proto",
         "//protocol:commands_cc_proto",
         "//protocol:renderer_cc_proto",
         "//renderer:window_util",
         "@com_google_absl//absl/log:check",
+        "@com_microsoft_wil//:wil",
     ],
 )
 

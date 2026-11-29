@@ -37,6 +37,7 @@
 
 #include "absl/log/check.h"
 #include "base/coordinates.h"
+#include "base/win32/win_util.h"
 #include "client/client_interface.h"
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
@@ -58,6 +59,34 @@ namespace {
 constexpr uint32_t kHideWindowDelay = 500;  // msec
 const POINT kInvalidMousePosition = {-65535, -65535};
 
+// The window manager which receives the location changes of windows. There is
+// only one window manager in the renderer process.
+WindowManager* g_location_change_receiver = nullptr;
+
+void CALLBACK OnLocationChangeEvent(HWINEVENTHOOK hook, DWORD event,
+                                    HWND window, LONG object_id,
+                                    LONG child_id, DWORD event_thread,
+                                    DWORD event_time) {
+  if (object_id != OBJID_WINDOW || child_id != CHILDID_SELF ||
+      g_location_change_receiver == nullptr) {
+    return;
+  }
+  g_location_change_receiver->OnWindowLocationChange(window);
+}
+
+// Moves |window| by (|dx|, |dy|) if it is shown.
+void MoveWindowBy(ATL::CWindow* window, int dx, int dy) {
+  if (!window->IsWindow() || !window->IsWindowVisible()) {
+    return;
+  }
+  CRect rect;
+  if (!window->GetWindowRect(&rect)) {
+    return;
+  }
+  window->SetWindowPos(nullptr, rect.left + dx, rect.top + dy, 0, 0,
+                       SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 }  // namespace
 
 WindowManager::WindowManager(TextRenderer* text_renderer)
@@ -70,9 +99,12 @@ WindowManager::WindowManager(TextRenderer* text_renderer)
       send_command_interface_(nullptr),
       last_position_(kInvalidMousePosition),
       candidates_finger_print_(0),
-      thread_id_(0) {}
+      thread_id_(0),
+      hooked_process_id_(0),
+      target_window_(nullptr),
+      target_window_rect_{} {}
 
-WindowManager::~WindowManager() {}
+WindowManager::~WindowManager() { StopTrackingTargetWindow(); }
 
 void WindowManager::Initialize() {
   DCHECK(!main_window_->IsWindow());
@@ -101,6 +133,7 @@ void WindowManager::AsyncQuitAllWindows() {
 }
 
 void WindowManager::DestroyAllWindows() {
+  StopTrackingTargetWindow();
   if (main_window_->IsWindow()) {
     main_window_->DestroyWindow();
   }
@@ -146,6 +179,7 @@ void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
 
   const commands::RendererCommand::ApplicationInfo& app_info =
       command.application_info();
+  TrackTargetWindow(app_info);
 
   (void)app_info.target_window_handle();
   bool show_candidate =
@@ -406,6 +440,72 @@ void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
     }
     cascading_window_->ShowWindow(SW_HIDE);
   }
+}
+
+void WindowManager::TrackTargetWindow(
+    const commands::RendererCommand::ApplicationInfo& app_info) {
+  target_window_ = nullptr;
+  if (!app_info.has_target_window_handle()) {
+    return;
+  }
+  const HWND window = ::GetAncestor(
+      WinUtil::DecodeWindowHandle(app_info.target_window_handle()), GA_ROOT);
+  if (window == nullptr || !::GetWindowRect(window, &target_window_rect_)) {
+    return;
+  }
+  DWORD process_id = 0;
+  ::GetWindowThreadProcessId(window, &process_id);
+  if (process_id == 0) {
+    return;
+  }
+  if (!location_change_hook_ || process_id != hooked_process_id_) {
+    // An out-of-context hook calls OnLocationChangeEvent on this thread while
+    // it processes window messages.
+    location_change_hook_.reset(::SetWinEventHook(
+        EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr,
+        OnLocationChangeEvent, process_id, 0, WINEVENT_OUTOFCONTEXT));
+    if (!location_change_hook_) {
+      return;
+    }
+    hooked_process_id_ = process_id;
+    g_location_change_receiver = this;
+  }
+  target_window_ = window;
+}
+
+void WindowManager::StopTrackingTargetWindow() {
+  location_change_hook_.reset();
+  hooked_process_id_ = 0;
+  target_window_ = nullptr;
+  if (g_location_change_receiver == this) {
+    g_location_change_receiver = nullptr;
+  }
+}
+
+void WindowManager::OnWindowLocationChange(HWND window) {
+  if (window == nullptr || window != target_window_) {
+    return;
+  }
+  if (::IsIconic(window)) {
+    // The window is minimized.
+    HideAllWindows();
+    return;
+  }
+  RECT rect = {};
+  if (!::GetWindowRect(window, &rect)) {
+    return;
+  }
+  const int dx = rect.left - target_window_rect_.left;
+  const int dy = rect.top - target_window_rect_.top;
+  target_window_rect_ = rect;
+  if (dx == 0 && dy == 0) {
+    return;
+  }
+  // Move the UI together with the window until the client updates the layout.
+  MoveWindowBy(main_window_.get(), dx, dy);
+  MoveWindowBy(cascading_window_.get(), dx, dy);
+  MoveWindowBy(infolist_window_.get(), dx, dy);
+  indicator_window_->MoveBy(dx, dy);
 }
 
 bool WindowManager::IsAvailable() const {

@@ -30,7 +30,10 @@
 #ifndef MOZC_RENDERER_WIN32_WINDOW_MANAGER_H_
 #define MOZC_RENDERER_WIN32_WINDOW_MANAGER_H_
 
+// clang-format off
 #include <windows.h>
+#include <wil/resource.h>
+// clang-format on
 
 #include <memory>
 
@@ -64,8 +67,17 @@ class WindowManager {
   void SetSendCommandInterface(
       client::SendCommandInterface* send_command_interface);
   void PreTranslateMessage(const MSG& message);
+  // Called when the location of |window| changes.
+  void OnWindowLocationChange(HWND window);
 
  private:
+  // Starts tracking the top-level window of the target window in |app_info|
+  // so that the UI follows it when it moves. Some applications, such as
+  // Notepad, do not notify the IME of the layout change when they move.
+  void TrackTargetWindow(
+      const commands::RendererCommand::ApplicationInfo& app_info);
+  void StopTrackingTargetWindow();
+
   TextRenderer* text_renderer_;  // Not owned.
   std::unique_ptr<CandidateWindow> main_window_;
   std::unique_ptr<CandidateWindow> cascading_window_;
@@ -76,6 +88,14 @@ class WindowManager {
   POINT last_position_;
   int candidates_finger_print_;
   DWORD thread_id_;
+  // The hook of the location changes of the windows in the process of
+  // |target_window_|.
+  wil::unique_hwineventhook location_change_hook_;
+  DWORD hooked_process_id_;
+  // The top-level window of the target window and its rect when the UI was
+  // laid out.
+  HWND target_window_;
+  RECT target_window_rect_;
 };
 
 }  // namespace win32
